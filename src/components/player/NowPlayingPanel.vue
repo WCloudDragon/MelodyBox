@@ -1812,7 +1812,7 @@ onBeforeUnmount(() => {
 }
 /* 右半屏：歌词 — 占视口右 50% */
 .np-layout__lyrics {
-  width: 50%; padding-left: 32px; flex-shrink: 0;
+  width: 50%; padding-left: 32px; padding-right: 32px; flex-shrink: 0;
   overflow: hidden;
   position: relative;
   mask-image: linear-gradient(to bottom, transparent 0%, #000 15%, #000 85%, transparent 100%);
