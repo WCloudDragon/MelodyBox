@@ -82,8 +82,9 @@ export function useKaraokeLyrics({
     if (!line?.segments) return
 
     const nextLine = getLines()[lineIndex + 1]
-    // 末字卡拉OK的结束基准：本行自己的结束时间（缺失时回退到下一行开始）
-    const nextLineTime = line.end != null ? line.end : (nextLine ? nextLine.time : line.time + 5)
+    // 末字卡拉OK的结束基准：本行主唱结束时间（mainEnd 优先，缺失时回退到下一行开始）
+    const endRef = line.mainEnd != null ? line.mainEnd : line.end
+    const nextLineTime = endRef != null ? endRef : (nextLine ? nextLine.time : line.time + 5)
 
     for (let i = 0; i < line.segments.length; i++) {
       const el = line._wordSegEls?.[i]
@@ -116,8 +117,9 @@ export function useKaraokeLyrics({
     if (!line?.segments || !line._wordSegEls) return
 
     const nextLine = getLines()[lineIndex + 1]
-    // 末字上浮结束基准同样以本行结束时间为准
-    const nextLineTime = line.end != null ? line.end : (nextLine ? nextLine.time : line.time + 5)
+    // 末字上浮结束基准同样以主唱结束时间为准
+    const endRef = line.mainEnd != null ? line.mainEnd : line.end
+    const nextLineTime = endRef != null ? endRef : (nextLine ? nextLine.time : line.time + 5)
 
     for (let i = 0; i < line.segments.length; i++) {
       const el = line._wordSegEls[i]

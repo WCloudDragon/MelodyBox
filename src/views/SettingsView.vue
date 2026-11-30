@@ -270,6 +270,26 @@
       </div>
 
       <div class="settings-group">
+        <div class="settings-group__title">在线歌词</div>
+        <section class="settings-card">
+          <button class="setting-row setting-row--click" v-ripple @click="openPick($event, LYRICS_SOURCE_OPTIONS, setLyricsSourceOrder, settingsStore.lyricsSourceOrder)">
+            <span class="setting-title">歌词来源优先级</span>
+            <span class="setting-value setting-value--pick">
+              {{ labelOf(LYRICS_SOURCE_OPTIONS, settingsStore.lyricsSourceOrder) }}
+              <svg class="setting-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <div class="setting-row setting-row--click" v-ripple @click="toggleSwitch('enableOnlineLyrics')">
+            <span class="setting-title">在线逐字歌词</span>
+            <el-switch v-model="settingsStore.enableOnlineLyrics" />
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-value">仅在播放歌曲时按需匹配，不扫描曲库、不上传内嵌歌词</span>
+          </div>
+        </section>
+      </div>
+
+      <div class="settings-group">
         <div class="settings-group__title">画质与性能</div>
         <section class="settings-card">
           <button class="setting-row setting-row--click" v-ripple @click="openPick($event, QUALITY_OPTIONS, setQualityPreset, settingsStore.qualityPreset)">
@@ -381,6 +401,19 @@
           <div class="setting-row setting-row--click" v-ripple @click="toggleSwitch('autoScan')">
             <span class="setting-title">启动时自动扫描</span>
             <el-switch v-model="settingsStore.autoScan" />
+          </div>
+        </section>
+      </div>
+      <div class="settings-group">
+        <div class="settings-group__title">在线歌词缓存</div>
+        <section class="settings-card">
+          <div class="setting-row">
+            <span class="setting-title">缓存内容</span>
+            <span class="setting-value">{{ lyricsCacheText }}</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-title">清除缓存</span>
+            <el-button size="small" v-ripple :loading="clearingLyricsCache" @click="clearLyricsCache">清除</el-button>
           </div>
         </section>
       </div>
@@ -521,6 +554,7 @@ import ListPageHeader from '@/components/music/ListPageHeader.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import { LICENSE_GROUPS, LICENSE_TOTAL } from '@/data/openSourceLicenses'
 import { ACCENT_PRESETS } from '@/data/accentPresets'
+import { ElMessage } from '@/utils/toast'
 import appIcon from '@/assets/app-icon-128.png'
 
 const settingsStore = useSettingsStore()
@@ -595,6 +629,10 @@ const VIEW_LINES_OPTIONS = [
   { label: '1 句', value: 1 },
   { label: '2 句', value: 2 }
 ]
+const LYRICS_SOURCE_OPTIONS = [
+  { label: '内嵌优先', value: 'embedded,ttml' },
+  { label: '在线逐字优先', value: 'ttml,embedded' }
+]
 
 const pickMenu = ref({ visible: false, x: 0, y: 0 })
 const pickItems = ref([])
@@ -635,6 +673,10 @@ function setViewLines(v) {
   settingsStore.desktopLyricsViewLines = v
   settingsStore.saveSettingsImmediate()
 }
+function setLyricsSourceOrder(v) {
+  settingsStore.lyricsSourceOrder = v
+  settingsStore.saveSettings()
+}
 function setQualityPreset(v) {
   settingsStore.qualityPreset = v
   onPresetChange(v)
@@ -644,6 +686,41 @@ function toggleSwitch(key, persist = true) {
   settingsStore[key] = !settingsStore[key]
   if (persist) settingsStore.saveSettings()
 }
+
+// ==================== 在线歌词缓存 ====================
+
+const lyricsCache = ref(null)
+const clearingLyricsCache = ref(false)
+
+const lyricsCacheText = computed(() => {
+  const s = lyricsCache.value
+  if (!s) return '—'
+  const size = s.bytes ? ` · ${(s.bytes / 1024).toFixed(1)} KB` : ''
+  return `${s.entries} 首 · 匹配记录 ${s.matches} 条${size}`
+})
+
+async function loadLyricsCacheStats() {
+  try {
+    const res = await fetch(apiUrl('/api/lyrics/cache/stats'))
+    if (res.ok) lyricsCache.value = await res.json()
+  } catch {}
+}
+
+async function clearLyricsCache() {
+  clearingLyricsCache.value = true
+  try {
+    const res = await fetch(apiUrl('/api/lyrics/cache'), { method: 'DELETE' })
+    if (!res.ok) throw new Error('failed')
+    ElMessage.success('在线歌词缓存已清除')
+    await loadLyricsCacheStats()
+  } catch {
+    ElMessage.error('清除失败，请稍后重试')
+  } finally {
+    clearingLyricsCache.value = false
+  }
+}
+
+watch(page, (v) => { if (v === 'system') loadLyricsCacheStats() })
 
 // ==================== 使用开源项目 ====================
 

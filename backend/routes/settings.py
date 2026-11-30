@@ -33,6 +33,8 @@ SNAKE_TO_CAMEL = {
     'desktop_lyrics_active_scale': 'desktopLyricsActiveScale',
     'desktop_lyrics_trans_scale': 'desktopLyricsTransScale',
     'desktop_lyrics_view_lines': 'desktopLyricsViewLines',
+    'lyrics_source_order': 'lyricsSourceOrder',
+    'enable_online_lyrics': 'enableOnlineLyrics',
     'enable_dynamic_bg': 'enableDynamicBg',
     'enable_audio_rhythm': 'enableAudioRhythm',
     'weather_private_key': 'weatherPrivateKey',
@@ -67,6 +69,8 @@ DEFAULT_SETTINGS = {
     'desktop_lyrics_active_scale': 120,
     'desktop_lyrics_trans_scale': 60,
     'desktop_lyrics_view_lines': 2,
+    'lyrics_source_order': 'embedded,ttml',
+    'enable_online_lyrics': True,
     'enable_dynamic_bg': True,
     'enable_audio_rhythm': True,
     'weather_private_key': '',
@@ -95,7 +99,8 @@ def row_to_settings(row):
         # SQLite 用 0/1 存布尔值，转为 Python bool
         if snake_key in ('follow_system_theme', 'show_lyrics', 'show_lyrics_translation',
                          'enable_lyrics_blur',
-                         'enable_domino_scroll', 'enable_word_lift', 'show_visualizer', 'auto_scan', 'enable_dynamic_bg', 'enable_audio_rhythm', 'auto_generate_vectors'):
+                         'enable_domino_scroll', 'enable_word_lift', 'show_visualizer', 'auto_scan', 'enable_dynamic_bg', 'enable_audio_rhythm', 'auto_generate_vectors',
+                         'enable_online_lyrics'):
             val = bool(val)
         result[camel_key] = val
     return result
@@ -185,7 +190,8 @@ def update_settings():
             val = current[snake_key]
             if snake_key in ('follow_system_theme', 'show_lyrics', 'show_lyrics_translation',
                              'enable_lyrics_blur',
-                             'enable_domino_scroll', 'enable_word_lift', 'show_visualizer', 'auto_scan', 'enable_dynamic_bg', 'enable_audio_rhythm', 'auto_generate_vectors'):
+                             'enable_domino_scroll', 'enable_word_lift', 'show_visualizer', 'auto_scan', 'enable_dynamic_bg', 'enable_audio_rhythm', 'auto_generate_vectors',
+                             'enable_online_lyrics'):
                 val = bool(val)
             result[camel_key] = val
 

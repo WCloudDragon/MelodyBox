@@ -322,6 +322,8 @@ def init_db(app):
             desktop_lyrics_active_scale INTEGER DEFAULT 120,
             desktop_lyrics_trans_scale INTEGER DEFAULT 60,
             desktop_lyrics_view_lines INTEGER DEFAULT 2,
+            lyrics_source_order TEXT DEFAULT 'embedded,ttml',
+            enable_online_lyrics INTEGER DEFAULT 1,
             created_at TEXT DEFAULT (datetime('now','localtime')),
             updated_at TEXT DEFAULT (datetime('now','localtime')),
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -342,9 +344,32 @@ def init_db(app):
         "ALTER TABLE settings ADD COLUMN weather_api_host TEXT DEFAULT 'api.qweather.com'",
         'ALTER TABLE settings ADD COLUMN auto_generate_vectors INTEGER DEFAULT 0',
         'ALTER TABLE settings ADD COLUMN show_lyrics_translation INTEGER DEFAULT 1',
+        "ALTER TABLE settings ADD COLUMN lyrics_source_order TEXT DEFAULT 'embedded,ttml'",
+        'ALTER TABLE settings ADD COLUMN enable_online_lyrics INTEGER DEFAULT 1',
     ]:
         try: conn.executescript(mig)
         except sqlite3.OperationalError: pass
+
+    # ========== 11.1 在线逐字歌词（TTML）缓存 ==========
+    # ttml_entry：歌词正文永久保留（按 AMLL 条目 ID）
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ttml_entry (
+            entry_id TEXT PRIMARY KEY,
+            ttml TEXT NOT NULL,
+            line_count INTEGER DEFAULT 0,
+            fetched_at REAL DEFAULT 0
+        )
+    ''')
+    # ttml_match：单曲元数据 → 命中/未命中结果（正向 30 天、负向 7 天）
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ttml_match (
+            song_key TEXT PRIMARY KEY,
+            entry_id TEXT DEFAULT NULL,
+            status TEXT DEFAULT 'miss',
+            score REAL DEFAULT 0,
+            checked_at REAL DEFAULT 0
+        )
+    ''')
 
     # ========== 12. ai_api_config ==========
     cursor.execute('''
@@ -778,6 +803,7 @@ def create_app():
     from routes.ai import ai_bp
     from routes.cloud import cloud_bp
     from routes.weather import weather_bp
+    from routes.lyrics import lyrics_bp
 
     app.register_blueprint(music_bp)
     app.register_blueprint(auth_bp)
@@ -788,6 +814,7 @@ def create_app():
     app.register_blueprint(ai_bp)
     app.register_blueprint(cloud_bp)
     app.register_blueprint(weather_bp)
+    app.register_blueprint(lyrics_bp)
 
     # ==================== B/S 管理端静态托管 ====================
     # 管理端前端构建产物位于项目根目录 dist/（npm run build 生成 admin.html）

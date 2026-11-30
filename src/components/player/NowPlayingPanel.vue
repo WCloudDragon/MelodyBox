@@ -53,11 +53,11 @@
           <div class="np-layout__lyrics" ref="mainRef" @wheel.prevent="onLyricsWheel">
             <div v-if="!hasLyrics" class="lyrics-empty-state">
               <p class="lyrics-empty-state__icon">🎵</p>
-              <p class="lyrics-empty-state__text">未找到内嵌歌词</p>
+              <p class="lyrics-empty-state__text">未找到歌词</p>
             </div>
 
             <Transition v-else :name="lyricsAnimName">
-              <div class="lyrics-scroll" :class="{ 'is-scrubbing': isScrubbing }" :key="currentTrack?.path" ref="scrollRef">
+              <div class="lyrics-scroll" :class="{ 'is-scrubbing': isScrubbing }" :key="lyricsSourceKey" ref="scrollRef">
               <!-- 空区长间隔提示（仅三点）：首行前显示在列表顶部 -->
               <div v-if="hintVisible && hintAnchorIndex < 0" :key="'hint-top'"
                    class="upcoming-hint-line" :class="{ 'upcoming-hint-line--enter': dotsEntering, 'upcoming-hint-line--leaving': hintLeaving }">
@@ -78,7 +78,8 @@
                     sung: activeFirst >= 0 && index < activeFirst,
                     upcoming: activeLast >= 0 && index > activeLast,
                     'has-translation': line.translation,
-                    'is-word-level': line.wordLevel
+                    'is-word-level': line.wordLevel,
+                    'lyric-line--right': line.agentIndex === 1
                   }"
                   :ref="el => setLineRef(el, index)"
                   :style="lineStyle(index)"
@@ -102,6 +103,17 @@
                     </p>
                     <p v-else class="lyric-line__original">{{ line.original }}</p>
                     <p v-if="line.translation && settings.showLyricsTranslation" class="lyric-line__translation">{{ line.translation }}</p>
+                    <!-- 背景人声：只在自身时间段内出现；有逐字时间轴时按字亮起 -->
+                    <Transition v-for="(bg, bi) in (line.background || [])" :key="bi" name="lyric-bg">
+                      <p v-if="isBackgroundVisible(index, bi)" class="lyric-line__bg"
+                         :ref="el => setBackgroundRef(el, index, bi)">
+                        <template v-if="bg.charSegments">
+                          <span v-for="seg in bg.charSegments" :key="seg.idx"
+                                class="bg-seg" :data-word="seg.text">{{ seg.text }}</span>
+                        </template>
+                        <span v-else>{{ bg.text }}</span>
+                      </p>
+                    </Transition>
                   </div>
                 </div>
                 <!-- 句中空区：三点插在刚结束的上一行之后（上一行保留显示） -->
@@ -130,7 +142,9 @@ import { ref, computed, watch, nextTick, inject, onMounted, onBeforeUnmount } fr
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
-import { parseLRC, computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode, getCurrentLyricIndex } from '@/utils/format'
+import { parseLyrics } from '@/utils/parseLyrics'
+import { computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode, getCurrentLyricIndex } from '@/utils/format'
+import { useLyricsSource } from '@/composables/useLyricsSource'
 import { extractCoverColors } from '@/utils/coverColorExtractor'
 import {
   lineCenteredScroll,
@@ -162,11 +176,102 @@ const { lyricsTransScale, lyricsActiveScale } = storeToRefs(settings)
 const { enableLyricsBlur, enableDominoScroll, enableWordLift, wordAnimFps } = storeToRefs(settings)
 const coverOriginRect = inject('coverOriginRect', ref(null))
 
+// 歌词来源：内嵌 or 在线逐字（只在播放当前曲时按需查询）
+const { text: lyricsRaw, source: lyricSource } = useLyricsSource(currentTrack)
+const lyricsSourceKey = computed(() => `${currentTrack.value?.path || ''}|${lyricSource.value || 'none'}`)
+
 const mainRef = ref(null)
 const scrollRef = ref(null)
 const lineRefs = ref({})
 // 当前时刻全部正在播放的歌词行（公平模型，不区分主/副行）
 const activeIndexes = ref([])
+// 背景人声显隐集合（key = 行号 * 100 + 块号），只在集合变化时更新，避免每帧重渲染
+const visibleBackgrounds = ref(new Set())
+
+function isBackgroundVisible(lineIndex, bgIndex) {
+  return visibleBackgrounds.value.has(lineIndex * 100 + bgIndex)
+}
+
+// 背景人声 DOM 引用（key 与 visibleBackgrounds 一致）
+const backgroundEls = {}
+
+function setBackgroundRef(el, lineIndex, bgIndex) {
+  const key = lineIndex * 100 + bgIndex
+  if (el) backgroundEls[key] = el
+  else delete backgroundEls[key]
+}
+
+function clearBgSegState(node) {
+  node.classList.remove('word-seg--singing', 'word-seg--sung')
+  node.style.removeProperty('--word-pct')
+  node.style.transform = ''
+}
+
+// 背景人声逐字：只在正在演唱的块上更新字符进度（复用主歌词的卡拉OK视觉）
+function updateBackgroundKaraoke(time) {
+  if (!visibleBackgrounds.value.size) return
+  for (const key of visibleBackgrounds.value) {
+    const lineIndex = Math.floor(key / 100)
+    const bgIndex = key % 100
+    const bg = parsedLyrics.value[lineIndex]?.background?.[bgIndex]
+    const el = backgroundEls[key]
+    const chars = bg?.charSegments
+    if (!chars || !el) continue
+
+    let nodes = el._bgNodes
+    if (!nodes || nodes.length !== chars.length) {
+      nodes = el._bgNodes = el.querySelectorAll('.bg-seg')
+    }
+    const blockEnd = bg.end != null ? bg.end : bg.time + 8
+    for (let i = 0; i < chars.length; i++) {
+      const node = nodes[i]
+      if (!node) continue
+      const seg = chars[i]
+      const nextTime = i + 1 < chars.length ? chars[i + 1].time : blockEnd
+      const span = Math.max(nextTime - seg.time, 0.08)
+      // 与主歌词一致：开启“逐字上浮”时同步 3px 抬升
+      const liftOn = enableWordLift.value
+      if (time < seg.time) {
+        clearBgSegState(node)
+      } else if (time >= nextTime) {
+        node.classList.remove('word-seg--singing')
+        node.classList.add('word-seg--sung')
+        node.style.removeProperty('--word-pct')
+        node.style.transform = liftOn ? 'translate3d(0, -3px, 0)' : ''
+      } else {
+        const pct = Math.max(0, Math.min(100, ((time - seg.time) / span) * 100))
+        node.classList.add('word-seg--singing')
+        node.classList.remove('word-seg--sung')
+        node.style.setProperty('--word-pct', Math.round(pct))
+        const lift = liftOn ? -3 * pct / 100 : 0
+        node.style.transform = lift ? `translate3d(0, ${lift.toFixed(2)}px, 0)` : ''
+      }
+    }
+  }
+}
+
+function syncVisibleBackgrounds(time) {
+  const list = parsedLyrics.value
+  const next = new Set()
+  for (let i = 0; i < list.length; i++) {
+    const bgs = list[i].background
+    if (!bgs) continue
+    for (let j = 0; j < bgs.length; j++) {
+      const bg = bgs[j]
+      // 无结束时间时（极少见）延续到下一行开始，最多 8 秒
+      const end = bg.end != null ? bg.end : (list[i + 1]?.time ?? bg.time + 8)
+      if (time >= bg.time && time < end) next.add(i * 100 + j)
+    }
+  }
+  const prev = visibleBackgrounds.value
+  let changed = next.size !== prev.size
+  if (!changed) {
+    for (const key of next) {
+      if (!prev.has(key)) { changed = true; break }
+    }
+  }
+  if (changed) visibleBackgrounds.value = next
+}
 const activeFirst = computed(() => activeIndexes.value.length ? activeIndexes.value[0] : -1)
 const activeLast = computed(() => activeIndexes.value.length ? activeIndexes.value[activeIndexes.value.length - 1] : -1)
 function _lastWordIndex(indexes) {
@@ -813,9 +918,9 @@ function lineStyle(index) {
 }
 
 const parsedLyrics = computed(() => {
-  const raw = currentTrack.value?.lyrics
+  const raw = lyricsRaw.value
   if (!raw) return []
-  const list = parseLRC(raw)
+  const list = parseLyrics(raw)
   // 纯音乐等无演唱内容：末行代表整首纯音乐，不触发“末行取短”，保持常驻显示
   if (list.length && /纯音乐/.test(raw)) {
     list[list.length - 1].end = null
@@ -850,7 +955,7 @@ const {
   getActiveIndexes: () => activeIndexes.value,
   getCurrentTime: () => currentTime.value,
   getLiveTime: () => player.getLiveTime(),
-  getTrackLyrics: () => currentTrack.value?.lyrics,
+  getTrackLyrics: () => lyricsRaw.value,
   hasLyrics: () => hasLyrics.value,
   visible: () => props.visible,
   getScrollRef: () => scrollRef.value
@@ -1013,6 +1118,9 @@ watch(() => props.visible, async (val) => {
 // 由 rAF 以 audio.currentTime 高频驱动（timeupdate 仅约 250ms，90ms 级密集歌词会漏行）
 async function handleTimeUpdate(time) {
   if (!props.visible || !hasLyrics.value || !scrollRef.value) return
+  // 背景人声显隐与歌词时钟同源，保证“开唱即出现、唱完即消失”
+  syncVisibleBackgrounds(time)
+  updateBackgroundKaraoke(time)
   // 进度条拖拽预览中：滚动与高亮由 seekPreviewPercent 的 watch 接管，
   // 这里完全让位，避免把视口拉回真实播放位置
   if (isScrubbing.value) return
@@ -1384,6 +1492,8 @@ watch([currentIndex, queue], ([idx, q]) => {
 
 watch(() => currentTrack.value?.path, () => {
   activeIndexes.value = []
+  visibleBackgrounds.value = new Set()
+  for (const key in backgroundEls) delete backgroundEls[key]
   hintVisible.value = false
   hintLeaving.value = false
   hintAnchorIndex.value = -1
@@ -1414,6 +1524,29 @@ watch(() => currentTrack.value?.path, () => {
     _dotsScrollDone = false
     startDotsScaleLoop()
   }
+})
+
+// 歌词来源切换（内嵌 ↔ 在线逐字）：旧 DOM 已随 :key 重建，
+// 这里清理滚动动画状态并按当前时刻瞬时定位，避免沿用上一份歌词的行索引
+watch(lyricSource, async () => {
+  if (scrollState.lyricsScrollCleanup) { scrollState.lyricsScrollCleanup(); scrollState.lyricsScrollCleanup = null }
+  scrollState.smoothAnimTarget = -1
+  scrollState.dominoCascadeActive = false
+  scrollState.prevLineIndex = -1
+  scrollState.targetScrollPos = 0
+  activeIndexes.value = []
+  visibleBackgrounds.value = new Set()
+  for (const key in backgroundEls) delete backgroundEls[key]
+  hintVisible.value = false
+  hintLeaving.value = false
+  hintAnchorIndex.value = -1
+  _dotsScrollDone = false
+  _dotsHandoff = false
+  _dotsCascadePending = false
+  _dotsH = 0
+  stopWordAnimLoop()
+  await nextTick()
+  if (props.visible) await repositionToCurrent()
 })
 
 // 监听切歌方向，设置封面动画方向，动画结束后清除
@@ -1721,6 +1854,27 @@ onBeforeUnmount(() => {
               font-size 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
               max-width 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
 }
+/* 对唱：第二位演唱者的行靠右（不分色，仅站位区分） */
+.lyric-line--right { text-align: right; }
+.lyric-line--right .lyric-line__inner { align-items: flex-end; }
+.lyric-line--right .lyric-line__original.word-level { justify-content: flex-end; }
+
+/* 背景人声：次级小字，只在自身时间段出现 */
+.lyric-line__bg {
+  margin: 0; font-size: calc(var(--lyrics-base-trans, 10px) * 0.95);
+  line-height: 1.3; font-weight: var(--lyrics-weight, 700);
+  color: rgba(255,255,255,0.26);
+  max-width: var(--lyrics-trans-ch-limit);
+}
+.lyric-line.active .lyric-line__bg { color: rgba(255,255,255,0.42); }
+/* 显隐过渡：高度折叠 + 淡入淡出，避免下方歌词瞬移（与三点提示同思路） */
+.lyric-bg-enter-active, .lyric-bg-leave-active {
+  transition: opacity 0.22s ease, max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  overflow: hidden;
+}
+.lyric-bg-enter-from, .lyric-bg-leave-to { opacity: 0; max-height: 0; }
+.lyric-bg-enter-to, .lyric-bg-leave-from { opacity: 1; max-height: 3em; }
+
 .lyric-line.active .lyric-line__original {
   color: #fff; font-size: var(--lyrics-active-original, 24px); font-weight: var(--lyrics-weight, 700);
   max-width: var(--lyrics-active-ch-limit);
@@ -1771,6 +1925,22 @@ onBeforeUnmount(() => {
 }
 .word-seg--sung {
   color: #fff !important;
+  transition: color 0s, transform 0.04s linear;
+}
+/* 背景人声逐字：整体弱于主歌词，唱过部分提亮但不抢主句 */
+.lyric-line__bg .bg-seg {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+  color: rgba(255,255,255,0.2) !important;
+  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
+              transform 0.04s linear;
+}
+.lyric-line__bg .bg-seg.word-seg--singing { color: rgba(255,255,255,0.32) !important; }
+.lyric-line__bg .bg-seg.word-seg--singing::before { color: rgba(255,255,255,0.78); }
+/* 唱完必须与叠加层同亮度且瞬时切换，否则会出现“先变暗再缓慢变亮”的闪烁 */
+.lyric-line__bg .bg-seg.word-seg--sung {
+  color: rgba(255,255,255,0.78) !important;
   transition: color 0s, transform 0.04s linear;
 }
 .lyrics-padding { height: 30vh; }

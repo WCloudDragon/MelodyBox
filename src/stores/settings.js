@@ -16,6 +16,8 @@ const SNAKE_TO_CAMEL = {
   desktop_lyrics_active_scale: 'desktopLyricsActiveScale',
   desktop_lyrics_trans_scale: 'desktopLyricsTransScale',
   desktop_lyrics_view_lines: 'desktopLyricsViewLines',
+  lyrics_source_order: 'lyricsSourceOrder',
+  enable_online_lyrics: 'enableOnlineLyrics',
   enable_dynamic_bg: 'enableDynamicBg',
   enable_audio_rhythm: 'enableAudioRhythm',
   weather_private_key: 'weatherPrivateKey',
@@ -72,6 +74,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const desktopLyricsActiveScale = ref(120)
   const desktopLyricsTransScale = ref(60)
   const desktopLyricsViewLines = ref(2)
+
+  // 歌词来源优先级（'embedded,ttml' 内嵌优先 | 'ttml,embedded' 在线逐字优先）
+  const lyricsSourceOrder = ref('embedded,ttml')
+  // 是否允许按需请求在线逐字歌词（不做全库扫描）
+  const enableOnlineLyrics = ref(true)
 
   // 动态流光背景（封面主色驱动的渐变流动效果）
   const enableDynamicBg = ref(true)
@@ -207,6 +214,8 @@ export const useSettingsStore = defineStore('settings', () => {
       desktopLyricsActiveScale.value = data.desktopLyricsActiveScale ?? 120
       desktopLyricsTransScale.value = data.desktopLyricsTransScale ?? 60
       desktopLyricsViewLines.value = data.desktopLyricsViewLines ?? 2
+      lyricsSourceOrder.value = data.lyricsSourceOrder ?? 'embedded,ttml'
+      enableOnlineLyrics.value = data.enableOnlineLyrics !== false
       enableDynamicBg.value = data.enableDynamicBg ?? true
       enableAudioRhythm.value = data.enableAudioRhythm ?? true
       weatherPrivateKey.value = data.weatherPrivateKey ?? ''
@@ -245,6 +254,8 @@ export const useSettingsStore = defineStore('settings', () => {
         body.desktopLyricsActiveScale = desktopLyricsActiveScale.value
         body.desktopLyricsTransScale = desktopLyricsTransScale.value
         body.desktopLyricsViewLines = desktopLyricsViewLines.value
+        body.lyricsSourceOrder = lyricsSourceOrder.value
+        body.enableOnlineLyrics = enableOnlineLyrics.value ? 1 : 0
         body.enableDynamicBg = enableDynamicBg.value ? 1 : 0
         body.enableAudioRhythm = enableAudioRhythm.value ? 1 : 0
         body.weatherPrivateKey = weatherPrivateKey.value || ''
@@ -337,6 +348,7 @@ export const useSettingsStore = defineStore('settings', () => {
     rhythmFps, fpsAdaptive, measuredRefresh, effectiveWordAnimFps,
     autoScan, autoGenerateVectors, language,
     desktopLyricsFontSize, desktopLyricsActiveScale, desktopLyricsTransScale, desktopLyricsViewLines,
+    lyricsSourceOrder, enableOnlineLyrics,
     enableDynamicBg,
     enableAudioRhythm,
     qualityPreset,

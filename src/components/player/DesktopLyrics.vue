@@ -10,12 +10,17 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'v
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
-import { parseLRC, computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode } from '@/utils/format'
+import { parseLyrics } from '@/utils/parseLyrics'
+import { computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode } from '@/utils/format'
+import { useLyricsSource } from '@/composables/useLyricsSource'
 
 const player = usePlayerStore()
 const settings = useSettingsStore()
 const { currentTrack, currentTime, showDesktopLyrics } = storeToRefs(player)
 const { desktopLyricsFontSize, desktopLyricsActiveScale, desktopLyricsTransScale, desktopLyricsViewLines } = storeToRefs(settings)
+
+// 歌词来源：内嵌 or 在线逐字（按播放曲目按需查询）
+const { text: lyricsRaw, source: lyricSource } = useLyricsSource(currentTrack)
 
 const isElectron = computed(() => !!window.electronAPI)
 // 直接用 location.hash 判断，避免路由初始化时序导致 route.name 为 undefined
@@ -28,9 +33,9 @@ const overlapLines = ref([])
 const switchingTrack = ref(false)
 
 const parsedLyrics = computed(() => {
-  const raw = currentTrack.value?.lyrics
+  const raw = lyricsRaw.value
   if (!raw) return []
-  const list = parseLRC(raw)
+  const list = parseLyrics(raw)
   // 纯音乐等无演唱内容：不参与卡拉OK拓展，保持静态常驻
   if (list.length && /纯音乐/.test(raw)) return list
   return applyLyricKaraokeMode(list, settings.lyricKaraokeMode)
@@ -96,11 +101,14 @@ function buildLines() {
   const lines = parsedLyrics.value.map(line => ({
     time: line.time,
     end: line.end ?? null,
+    mainEnd: line.mainEnd ?? null,
     original: line.original,
     translation: line.translation || null,
     wordLevel: line.wordLevel || false,
     segments: line.segments || null,
-    words: line.words || null
+    words: line.words || null,
+    // 背景人声独立时间段：桌面窗口按本地时钟显隐
+    background: line.background || null
   }))
   let lineIndex = idx
 
@@ -125,6 +133,7 @@ function buildStructurePayload() {
   return {
     type: 'structure',
     lines,
+    source: lyricSource.value,
     currentLineIndex: lineIndex,
     currentTime: currentTime.value,
     overlap: overlapLines.value,
@@ -146,6 +155,7 @@ function buildStatePayload() {
     type: 'state',
     // 携带完整结构：窗口加载完成后下次切行即可补上，避免首帧丢失后永久空白
     lines,
+    source: lyricSource.value,
     // 桌面视角索引：首句前结构含歌曲信息行，需 +1 对齐
     currentLineIndex: lineIndex,
     currentTime: currentTime.value,
@@ -277,6 +287,15 @@ watch(() => currentTrack.value?.path, () => {
   switchingTrack.value = true
   if (showDesktopLyrics.value && isElectron.value && !isInLyricsWindow.value) {
     startStructureResend()
+    send(buildStructurePayload())
+  }
+})
+
+// 歌词来源切换（内嵌 ↔ 在线逐字）：结构重建并立即重推桌面窗口
+watch(lyricSource, () => {
+  currentLineIndex.value = -1
+  overlapLines.value = []
+  if (showDesktopLyrics.value && isElectron.value && !isInLyricsWindow.value) {
     send(buildStructurePayload())
   }
 })

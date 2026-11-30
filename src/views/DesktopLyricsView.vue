@@ -46,6 +46,18 @@
                   <!-- 普通行 / 活跃但无逐字数据 -->
                   <p v-else class="dl-line__original"><span class="dl-line__text">{{ line.original }}</span></p>
                   <p v-if="line.translation && desktopSettings.showTranslation !== false" class="dl-line__translation"><span class="dl-line__text">{{ line.translation }}</span></p>
+                  <!-- 背景人声：只在自身时间段出现（与全屏同一时钟口径） -->
+                  <template v-if="index === currentLineIndex">
+                    <Transition v-for="(bg, bi) in (line.background || [])" :key="bi" name="dl-bg">
+                      <p v-if="isBackgroundVisible(bg)" class="dl-line__bg">
+                        <template v-if="bg.charSegments">
+                          <span v-for="seg in bg.charSegments" :key="seg.idx"
+                                class="dl-bg-seg" :data-bi="bi" :data-i="seg.idx" :data-text="seg.text">{{ seg.text }}</span>
+                        </template>
+                        <template v-else>{{ bg.text }}</template>
+                      </p>
+                    </Transition>
+                  </template>
                   <!-- 常驻注释槽：活跃块内预留，有对白/注释时淡入 -->
                   <p v-if="index === currentLineIndex" class="dl-line__annotation">
                     <template v-for="(ol, oi) in overlap" :key="oi">
@@ -158,6 +170,14 @@ function setLineRef(el, index) {
 
 function setHintTopRef(el) {
   hintTopRef.value = el
+}
+
+// 背景人声：按最新播放时钟判断单个块是否正在演唱（无结束时间时最多延续 8 秒）
+function isBackgroundVisible(bg) {
+  if (!bg) return false
+  const t = latestTime.value
+  const end = bg.end != null ? bg.end : bg.time + 8
+  return t >= bg.time && t < end
 }
 
 // 三点逐点放大/淡出（与全屏逻辑一致：最后 3 秒依次放大，倒数 3/2/1 秒依次淡出）
@@ -675,8 +695,10 @@ function lineDuration(index) {
   if (!line) return 5000
   const start = Number(line.time) || 0
   // 有末时间戳按首末滚动；无末时间戳按下句起始；逐字行走逐字高亮
-  let dur = line.end != null && line.end > start
-    ? (line.end - start) * 1000
+  // mainEnd 优先：背景人声顺延的 end 不应拖慢主唱跑马灯
+  const endRef = line.mainEnd != null ? line.mainEnd : line.end
+  let dur = endRef != null && endRef > start
+    ? (endRef - start) * 1000
     : (index + 1 < parsedLyrics.value.length
         ? (parsedLyrics.value[index + 1].time - start) * 1000
         : 5000)
@@ -731,8 +753,9 @@ function startKaraokeLoop(activeIndex) {
   if (!line || !line.wordLevel || !line.segments || line.segments.length < 2) return
 
   const segs = line.segments
-  // 末字卡拉OK的结束基准：本行自己的结束时间（缺失时回退到下一行开始）
-  const nextLineTime = line.end != null ? line.end
+  // 末字卡拉OK的结束基准：本行主唱结束时间（缺失时回退到下一行开始）
+  const endRef = line.mainEnd != null ? line.mainEnd : line.end
+  const nextLineTime = endRef != null ? endRef
     : (activeIndex + 1 < parsedLyrics.value.length ? parsedLyrics.value[activeIndex + 1].time : line.time + 5)
 
   // 超长逐字行：滚动位置跟随逐字演唱位置（演唱点锚定在可视区 anchor 处），
@@ -853,6 +876,26 @@ function startKaraokeLoop(activeIndex) {
         ? Math.max(0, Math.min(1, (now - entry.wordStart) / entry.dur))
         : 0
       entry.span.style.setProperty('--kara-fill', (fill * 100).toFixed(1) + '%')
+    }
+
+    // 背景人声逐字：节点只在显隐窗口内存在，按 data-bi / data-i 对应回块内字符
+    const lineEl = lineRefs.value[activeIndex]
+    const bgNodes = lineEl ? lineEl.querySelectorAll('.dl-bg-seg') : null
+    if (bgNodes && bgNodes.length) {
+      for (const node of bgNodes) {
+        const bi = Number(node.dataset.bi)
+        const i = Number(node.dataset.i)
+        const bg = line.background?.[bi]
+        const chars = bg?.charSegments
+        if (!chars || !chars[i]) continue
+        const nextTime = i + 1 < chars.length
+          ? chars[i + 1].time
+          : (bg.end != null ? bg.end : bg.time + 8)
+        const span = Math.max(nextTime - chars[i].time, 0.08)
+        const fill = now >= nextTime ? 1
+          : (now <= chars[i].time ? 0 : (now - chars[i].time) / span)
+        node.style.setProperty('--kara-fill', (fill * 100).toFixed(1) + '%')
+      }
     }
 
     karaokeRafId = requestAnimationFrame(tick)
@@ -1204,6 +1247,49 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: opacity 0.35s ease;
+}
+
+/* 背景人声：次级小字，按自身时间段淡入淡出 */
+.dl-line__bg {
+  margin: 0;
+  font-size: calc(var(--dl-base-trans, 14px) * 0.95);
+  line-height: var(--dl-lh-trans, 20px);
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.5);
+  text-shadow:
+    -1px -1px 0 rgba(0, 0, 0, 0.25),
+     1px -1px 0 rgba(0, 0, 0, 0.25),
+    -1px  1px 0 rgba(0, 0, 0, 0.25),
+     1px  1px 0 rgba(0, 0, 0, 0.25);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-bg-enter-active, .dl-bg-leave-active {
+  transition: opacity 0.22s ease, max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  overflow: hidden;
+}
+.dl-bg-enter-from, .dl-bg-leave-to { opacity: 0; max-height: 0; }
+.dl-bg-enter-to, .dl-bg-leave-from { opacity: 1; max-height: 3em; }
+/* 背景人声逐字：底色更弱，已唱部分用 ::after 叠加 */
+.dl-bg-seg {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+  color: rgba(255, 255, 255, 0.28);
+}
+.dl-bg-seg::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: rgba(255, 255, 255, 0.62);
+  width: var(--kara-fill, 0%);
+  overflow: hidden;
+  white-space: pre;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 8px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 8px), transparent 100%);
 }
 
 .dl-line.active .dl-line__original {

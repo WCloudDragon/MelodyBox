@@ -286,7 +286,8 @@ export function applyLyricKaraokeMode(lyrics, mode) {
 
     // 行结束基准：有原生 end 用之；否则用下一行开始；末行按长度估算
     const lineStart = line.time
-    let lineEnd = line.end
+    // mainEnd：TTML 主唱结束时间（背景人声会把 end 顺延，末字动画仍按主唱收尾）
+    let lineEnd = line.mainEnd != null ? line.mainEnd : line.end
     if (lineEnd == null) {
       const nextLine = lyrics[lineIndex + 1]
       lineEnd = nextLine ? nextLine.time : lineStart + text.length * 0.2 + 1
