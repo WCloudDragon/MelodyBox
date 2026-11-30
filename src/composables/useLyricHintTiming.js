@@ -23,7 +23,8 @@ export function useLyricHintTiming({
   getTrackLyrics,
   hasLyrics,
   visible,
-  getScrollRef
+  getScrollRef,
+  getHintReversed = () => false
 }) {
   // 三点行的显示/收起状态：收起时保持挂载做 0.25s 平滑折叠，避免下方行闪现
   const hintVisible = ref(false)
@@ -136,9 +137,13 @@ export function useLyricHintTiming({
       }
       const rem = liveUpcomingRemaining()
       const dots = scrollEl.querySelectorAll('.upcoming-hint-dot__scale')
-      for (let i = 0; i < dots.length; i++) {
+      // 对唱右对齐时镜像逻辑索引：最右侧的点先放大、最后熄灭
+      const total = dots.length
+      const reversed = getHintReversed()
+      for (let i = 0; i < total; i++) {
+        const logical = reversed ? total - i : i + 1
         // 归一化到 1/2.3 → 1：内层元素按最大尺寸渲染，向下缩放保证任意尺寸清晰
-        dots[i].style.setProperty('--dot-scale', (dotScaleFor(i + 1, rem) / DOT_MAX_SCALE).toFixed(4))
+        dots[i].style.setProperty('--dot-scale', (dotScaleFor(logical, rem) / DOT_MAX_SCALE).toFixed(4))
       }
       _dotsScaleRaf = requestAnimationFrame(step)
     }

@@ -56,15 +56,16 @@
               <p class="lyrics-empty-state__text">未找到歌词</p>
             </div>
 
-            <Transition v-else :name="lyricsAnimName">
+            <Transition v-else :name="lyricsAnimName" @before-leave="handleLyricsBeforeLeave">
               <div class="lyrics-scroll" :class="{ 'is-scrubbing': isScrubbing }" :key="lyricsSourceKey" ref="scrollRef">
               <!-- 空区长间隔提示（仅三点）：首行前显示在列表顶部 -->
               <div v-if="hintVisible && hintAnchorIndex < 0" :key="'hint-top'"
-                   class="upcoming-hint-line" :class="{ 'upcoming-hint-line--enter': dotsEntering, 'upcoming-hint-line--leaving': hintLeaving }">
+                   class="upcoming-hint-line"
+                   :class="{ 'upcoming-hint-line--enter': dotsEntering, 'upcoming-hint-line--leaving': hintLeaving, 'upcoming-hint-line--right': hintAlignRight }">
                 <p class="upcoming-hint-dots">
                   <span v-for="i in 3" :key="i" class="upcoming-hint-dot"
-                        :class="{ 'upcoming-hint-dot--fade': dotFading(i) }">
-                    <span class="upcoming-hint-dot__scale" :style="{ '--dot-scale': dotScale(i) / DOT_MAX_SCALE }"></span>
+                        :class="{ 'upcoming-hint-dot--fade': dotFading(dotAnimIndex(i)) }">
+                    <span class="upcoming-hint-dot__scale" :style="{ '--dot-scale': dotScale(dotAnimIndex(i)) / DOT_MAX_SCALE }"></span>
                   </span>
                 </p>
               </div>
@@ -118,11 +119,12 @@
                 </div>
                 <!-- 句中空区：三点插在刚结束的上一行之后（上一行保留显示） -->
                 <div v-if="hintVisible && index === hintAnchorIndex" :key="'hint-' + index"
-                     class="upcoming-hint-line" :class="{ 'upcoming-hint-line--enter': dotsEntering, 'upcoming-hint-line--leaving': hintLeaving }">
+                     class="upcoming-hint-line"
+                     :class="{ 'upcoming-hint-line--enter': dotsEntering, 'upcoming-hint-line--leaving': hintLeaving, 'upcoming-hint-line--right': hintAlignRight }">
                   <p class="upcoming-hint-dots">
                     <span v-for="i in 3" :key="i" class="upcoming-hint-dot"
-                          :class="{ 'upcoming-hint-dot--fade': dotFading(i) }">
-                      <span class="upcoming-hint-dot__scale" :style="{ '--dot-scale': dotScale(i) / DOT_MAX_SCALE }"></span>
+                          :class="{ 'upcoming-hint-dot--fade': dotFading(dotAnimIndex(i)) }">
+                      <span class="upcoming-hint-dot__scale" :style="{ '--dot-scale': dotScale(dotAnimIndex(i)) / DOT_MAX_SCALE }"></span>
                     </span>
                   </p>
                 </div>
@@ -461,6 +463,22 @@ const lyricsAnimName = computed(() => {
   if (!coverAnimDir.value) return 'lyrics-none'
   return `lyrics-${coverAnimDir.value}`
 })
+
+// 滚动引擎会把 transform 过渡写成 inline style（通常是 none），
+// 它会覆盖离场类里的 opacity/filter 过渡，导致旧歌词瞬间消失。
+// 离场前把淡出过渡补进 inline 列表：保留原有 transform 过渡（避免跳位），
+// 同时让旧歌词先完整淡出，再由延迟后的新歌词淡入。
+function handleLyricsBeforeLeave(el) {
+  // 只有切歌（next/prev）才做淡出；来源切换等 lyrics-none 场景保持瞬时
+  if (!el || !coverAnimDir.value) return
+  const fade = 'opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0), filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0)'
+  const cur = el.style.transition
+  if (!cur || cur === 'none') {
+    el.style.transition = fade
+  } else if (!/opacity/.test(cur)) {
+    el.style.transition = `${cur}, ${fade}`
+  }
+}
 const windowWidth = ref(window.innerWidth)
 
 // 按当前播放时刻重新定位歌词（打开面板 / 窗口 resize 共用）
@@ -958,8 +976,23 @@ const {
   getTrackLyrics: () => lyricsRaw.value,
   hasLyrics: () => hasLyrics.value,
   visible: () => props.visible,
-  getScrollRef: () => scrollRef.value
+  getScrollRef: () => scrollRef.value,
+  getHintReversed: () => hintAlignRight.value
 })
+
+// 三点跟随下一句站位：下一句是第二位演唱者（右对齐行）时靠右，其余靠左。
+// hintAnchorIndex 在显示时冻结，避免三点收起期间因时间推进而左右跳变。
+const hintAlignRight = computed(() => {
+  const list = parsedLyrics.value
+  if (!list.length) return false
+  const nextIndex = hintAnchorIndex.value < 0 ? 0 : hintAnchorIndex.value + 1
+  return list[nextIndex]?.agentIndex === 1
+})
+
+// 右对齐时把三点的动画索引镜像：视觉上最右侧的点先亮、最后熄灭
+function dotAnimIndex(i) {
+  return hintAlignRight.value ? 4 - i : i
+}
 
 let _dotsScrollDone = false
 // 三点自然结束准备（进入最后 0.35s，等待激活瞬间由级联滚动接管位移）
@@ -1503,12 +1536,20 @@ watch(() => currentTrack.value?.path, () => {
   _dotsH = 0
   stopDotsScaleLoop()
   if (_dotsLeaveTimer) { clearTimeout(_dotsLeaveTimer); _dotsLeaveTimer = null }
-  if (scrollState.lyricsScrollCleanup) { scrollState.lyricsScrollCleanup(); scrollState.lyricsScrollCleanup = null }
+  // 切歌瞬间 scrollRef 仍指向即将离场的旧歌词：此时不能写它的 transform，
+  // 否则旧歌词会从当前句整体下移（表现为切歌时闪一下）。
+  // 旧元素保持原位淡出；新元素挂载时本来就从 0 开始，只需把滚动状态归零。
+  // 清理函数延后一帧执行，避免它同步重置旧歌词的行级 transform 造成二次位移。
+  const staleScrollCleanup = scrollState.lyricsScrollCleanup
+  scrollState.lyricsScrollCleanup = null
+  if (staleScrollCleanup) nextTick(staleScrollCleanup)
   if (jumpPending.value >= 0) jumpPending.value = -1
   stopWordAnimLoop()
   scrollState.targetScrollPos = 0
   scrollState.prevLineIndex = -1
-  commitContainerScroll(0)
+  scrollState.smoothAnimTarget = -1
+  scrollState.dominoCascadeActive = false
+  scrollState.currentScrollY = 0
   // 首句前长空区：三点与切歌同帧渲染（不依赖 currentTime——切歌瞬间它仍是上一首位置，
   // 用旧时间判定会让三点延迟 1~2 帧才插入，插入时把下方行瞬移让位）
   // 播放总是从 0 开始，只要新歌首句时间达到空区阈值，切歌后必然处于首句前
@@ -1534,6 +1575,7 @@ watch(lyricSource, async () => {
   scrollState.dominoCascadeActive = false
   scrollState.prevLineIndex = -1
   scrollState.targetScrollPos = 0
+  scrollState.currentScrollY = 0
   activeIndexes.value = []
   visibleBackgrounds.value = new Set()
   for (const key in backgroundEls) delete backgroundEls[key]
@@ -1971,6 +2013,12 @@ onBeforeUnmount(() => {
               filter 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
               transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0);
 }
+/* 下一句为对唱第二位（右对齐行）时三点也靠右；
+   右侧留给最后一个点放大（7px → 16.1px）的空间，避免 overflow:hidden 裁切 */
+.upcoming-hint-line--right {
+  justify-content: flex-end;
+  padding-right: 10px;
+}
 /* 入场起始态：以 0 高度 + 模糊收拢挂载，下一帧撤掉该类触发高度过渡 */
 .upcoming-hint-line--enter {
   max-height: 0;
@@ -2035,6 +2083,10 @@ onBeforeUnmount(() => {
 }
 .upcoming-hint-dot:nth-child(2) { animation-delay: 0.18s; }
 .upcoming-hint-dot:nth-child(3) { animation-delay: 0.36s; }
+/* 右对齐行：入场弹出的顺序也镜像，最右侧的点先出现 */
+.upcoming-hint-line--right .upcoming-hint-dot:nth-child(1) { animation-delay: 0.36s; }
+.upcoming-hint-line--right .upcoming-hint-dot:nth-child(2) { animation-delay: 0.18s; }
+.upcoming-hint-line--right .upcoming-hint-dot:nth-child(3) { animation-delay: 0s; }
 @keyframes upcoming-dot-in {
   from { transform: scale(0); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
@@ -2146,16 +2198,11 @@ onBeforeUnmount(() => {
   transition: none;
 }
 
-/* ===== 歌词切歌过渡动画：方向感知滑入滑出 + 渐隐渐显（出入同时执行） ===== */
-.lyrics-next-enter-active,
-.lyrics-prev-enter-active {
-  transition: opacity 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0);
-}
+/* ===== 歌词切歌过渡动画：旧歌词先淡出，新歌词再淡入（有先后，不交叉） ===== */
 .lyrics-next-leave-active,
 .lyrics-prev-leave-active {
-  transition: opacity 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0),
+              filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0);
   position: absolute;
   top: 0;
   width: 100%;
@@ -2163,10 +2210,13 @@ onBeforeUnmount(() => {
 }
 .lyrics-next-enter-active,
 .lyrics-prev-enter-active {
+  /* 延迟一个完整的淡出时长再开始淡入，形成「先出后进」的顺序 */
+  transition: opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.4s,
+              filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.4s;
   position: relative;
   z-index: 1;
 }
-/* 切歌：新歌词渐显+从模糊到清晰，旧歌词渐隐+模糊（不位移，避免与滚动 transform 冲突） */
+/* 切歌：旧歌词渐隐+变模糊 → 完全离场后，新歌词从模糊渐显（不位移，避免与滚动 transform 冲突） */
 .lyrics-next-enter-from { opacity: 0; filter: blur(10px); }
 .lyrics-next-leave-to   { opacity: 0; filter: blur(10px); }
 .lyrics-prev-enter-from { opacity: 0; filter: blur(10px); }
