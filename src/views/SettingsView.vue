@@ -459,7 +459,7 @@
         </div>
         <div class="about-appname">
           <span class="about-appname__title">MelodyBox</span>
-          <span class="about-appname__version">Alpha 0.1.0</span>
+          <span class="about-appname__version">v1.0.0</span>
         </div>
       </div>
 
@@ -468,7 +468,7 @@
         <section class="settings-card">
           <div class="setting-row">
             <span class="setting-title">技术栈</span>
-            <span class="setting-value">Vue 3 + Electron + Element Plus</span>
+            <span class="setting-value">Vue 3 · Pinia · Electron · Flask · SQLite · ONNX Runtime</span>
           </div>
           <div class="setting-row">
             <span class="setting-title">毕业设计</span>
@@ -502,6 +502,7 @@
       <section class="licenses-section">
         <p class="licenses-hint">
           以下为本项目直接使用或随包分发的第三方组件。完整许可证文本与版权声明以各项目官方仓库为准，点击条目可用系统浏览器打开项目主页。
+          在线逐字歌词按需取自 AMLL TTML DB（CC0-1.0），天气数据由和风天气提供，二者均不随安装包分发。
         </p>
         <div v-for="group in licenseGroups" :key="group.title" class="license-group">
           <div class="license-group__title">
@@ -545,7 +546,7 @@
 
 <script setup>
 defineOptions({ name: 'SettingsView' })
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@/stores/settings'
 import { usePerformanceStore } from '@/stores/performance'
@@ -561,6 +562,16 @@ const settingsStore = useSettingsStore()
 const perf = usePerformanceStore()
 const router = useRouter()
 const page = ref('menu')
+
+// 鼠标侧键 / 系统返回：先逐级退回设置子页（许可页回关于，其余回菜单）。
+// 用 window 事件而不是模块注册表，避免开发态 HMR 造成注册表实例不一致。
+function onAppBack(e) {
+  if (page.value === 'menu') return
+  e.preventDefault()
+  page.value = page.value === 'licenses' ? 'about' : 'menu'
+}
+onMounted(() => window.addEventListener('app:back', onAppBack))
+onBeforeUnmount(() => window.removeEventListener('app:back', onAppBack))
 
 // 关于页 → 重新查看首次引导（replay 模式下完成后返回上一页）
 function openWelcome() {

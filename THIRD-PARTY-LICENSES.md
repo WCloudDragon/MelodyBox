@@ -25,6 +25,7 @@ MelodyBox（以下简称"本软件"）为哈尔滨信息工程学院 2023 届软
 | 组件 | 许可 | 项目主页 |
 |---|---|---|
 | Flask / Flask-CORS | BSD 3-Clause / MIT | https://github.com/pallets/flask |
+| cryptography | Apache-2.0 / BSD 3-Clause | https://github.com/pyca/cryptography |
 | librosa | ISC | https://github.com/librosa/librosa |
 | python-soundfile | BSD 3-Clause | https://github.com/bastibe/python-soundfile |
 | mutagen | GPL-2.0-or-later | https://github.com/quodlibet/mutagen |
@@ -90,6 +91,9 @@ MelodyBox（以下简称"本软件"）为哈尔滨信息工程学院 2023 届软
 
 ## 6. 其他
 
+- 在线逐字歌词按需取自 **AMLL TTML DB**（CC0-1.0，https://github.com/amll-dev/amll-ttml-db），
+  不随安装包分发；匹配过程中会调用网易云音乐 / Apple iTunes 的公开查询接口校验歌曲时长，
+  仅用于歌曲时长校验，不下载音频文件。
 - 本软件界面中的示例音乐、专辑封面等素材版权归各自权利人所有，仅用于功能演示，
   不随本安装包分发。
 - 如对本声明有异议或需获取对应源码，请联系作者：王云龙（哈尔滨信息工程学院）。

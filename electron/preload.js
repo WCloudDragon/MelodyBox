@@ -15,6 +15,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('window:fullscreenChange', (_event, value) => callback(value))
   },
 
+  // 鼠标侧键 / 系统前进后退命令（主进程 app-command 转发）
+  onAppNavigate: (callback) => {
+    const listener = (_event, dir) => callback(dir)
+    ipcRenderer.on('app:navigate', listener)
+    return () => ipcRenderer.removeListener('app:navigate', listener)
+  },
+
   // 文件夹选择
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
   selectSingleFolder: () => ipcRenderer.invoke('dialog:selectSingleFolder'),

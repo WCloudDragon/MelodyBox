@@ -203,6 +203,55 @@ function handleClose() {
   nextTick(() => { panelVisible.value = false })
 }
 
+// 鼠标侧键 / 系统返回：按「模态 → 全屏播放页 → 播放队列 → 页面内部层级 → 路由历史」逐级后退
+function handleAppBack() {
+  if (modalState.visible) { handleModalCancel(); return }
+  if (panelVisible.value) { handleClose(); return }
+  if (playerBarRef.value?.showQueue) { playerBarRef.value.closeQueue?.(); return }
+  // 页面内部层级（如设置子页）通过可取消事件接管；未接管则走路由历史
+  const ev = new CustomEvent('app:back', { cancelable: true })
+  window.dispatchEvent(ev)
+  if (ev.defaultPrevented) return
+  router.back()
+}
+
+// 鼠标侧键可能以三种方式到达：Electron app-command IPC、DOM 鼠标事件（button 3/4）、
+// 或被鼠标驱动映射成 Alt+←/→。统一入口做去重，避免一次按键触发两次返回。
+let _lastNavAt = 0
+function triggerAppNavigate(dir) {
+  const now = performance.now()
+  if (now - _lastNavAt < 180) return
+  _lastNavAt = now
+  if (dir === 'back') {
+    handleAppBack()
+  } else if (dir === 'forward' && !modalState.visible && !panelVisible.value
+      && !playerBarRef.value?.showQueue) {
+    router.forward()
+  }
+}
+
+function onGlobalMouseNav(e) {
+  if (e.button !== 3 && e.button !== 4) return
+  e.preventDefault()
+  e.stopPropagation()
+  triggerAppNavigate(e.button === 3 ? 'back' : 'forward')
+}
+
+function onGlobalKeyNav(e) {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return
+  const el = e.target
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  let dir = ''
+  if (e.key === 'ArrowLeft' || e.key === 'BrowserBack') dir = 'back'
+  else if (e.key === 'ArrowRight' || e.key === 'BrowserForward') dir = 'forward'
+  if (!dir) return
+  e.preventDefault()
+  e.stopPropagation()
+  triggerAppNavigate(dir)
+}
+
+let _offAppNavigate = null
+
 // 跳转到专辑/艺术家/音轨信息时，统一收回全屏播放页与播放队列
 registerOverlaysCloser(() => {
   handleClose()
@@ -402,6 +451,16 @@ onMounted(() => {
       coverOriginRect.value = playerBarRef.value.coverEl.getBoundingClientRect()
     }
   })
+
+  // 鼠标侧键 / 系统前进后退命令（主进程 app-command 转发）
+  _offAppNavigate = window.electronAPI?.onAppNavigate?.((dir) => {
+    triggerAppNavigate(dir)
+  }) || null
+
+  // 兜底：部分鼠标/驱动不会发 app-command，直接以 DOM 鼠标事件或 Alt+←/→ 到达
+  window.addEventListener('mouseup', onGlobalMouseNav, true)
+  window.addEventListener('auxclick', onGlobalMouseNav, true)
+  window.addEventListener('keydown', onGlobalKeyNav, true)
 })
 
 onBeforeUnmount(() => {
@@ -409,6 +468,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onPanelActivity)
   window.removeEventListener('mousedown', onPanelActivity)
   window.removeEventListener('keydown', onPanelActivity)
+  window.removeEventListener('mouseup', onGlobalMouseNav, true)
+  window.removeEventListener('auxclick', onGlobalMouseNav, true)
+  window.removeEventListener('keydown', onGlobalKeyNav, true)
+  if (_offAppNavigate) { _offAppNavigate(); _offAppNavigate = null }
 })
 </script>
 

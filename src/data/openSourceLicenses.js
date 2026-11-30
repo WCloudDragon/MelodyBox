@@ -34,6 +34,7 @@ export const LICENSE_GROUPS = [
     items: [
       { name: 'Flask', license: 'BSD 3-Clause', url: 'https://github.com/pallets/flask' },
       { name: 'Flask-CORS', license: 'MIT', url: 'https://github.com/corydolphin/flask-cors' },
+      { name: 'cryptography', license: 'Apache-2.0 / BSD 3-Clause', url: 'https://github.com/pyca/cryptography' },
       { name: 'librosa', license: 'ISC', url: 'https://github.com/librosa/librosa' },
       { name: 'python-soundfile', license: 'BSD 3-Clause', url: 'https://github.com/bastibe/python-soundfile' },
       { name: 'mutagen', license: 'GPL-2.0-or-later', url: 'https://github.com/quodlibet/mutagen' },
@@ -63,6 +64,13 @@ export const LICENSE_GROUPS = [
       { name: 'FFmpeg', license: 'GPL-3.0-or-later', url: 'https://ffmpeg.org/' },
       { name: 'mpg123', license: 'LGPL-2.1', url: 'https://www.mpg123.de/' },
       { name: 'libsoxr', license: 'LGPL-2.1', url: 'https://sourceforge.net/projects/soxr/' }
+    ]
+  },
+  {
+    title: '在线歌词数据',
+    items: [
+      // 按需从 AMLL 公共接口获取，不随安装包分发
+      { name: 'AMLL TTML DB', license: 'CC0-1.0', url: 'https://github.com/amll-dev/amll-ttml-db' }
     ]
   },
   {

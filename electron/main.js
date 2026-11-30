@@ -589,6 +589,15 @@ function createWindow() {
     mainWindow.show()
   })
 
+  // Windows 鼠标侧键 / 系统前进后退：阻止 Chromium 默认的历史导航，
+  // 统一转发给渲染进程，由应用内返回链处理（浮层 → 页面层级 → 路由）
+  mainWindow.on('app-command', (event, command) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (command !== 'browser-backward' && command !== 'browser-forward') return
+    if (event && typeof event.preventDefault === 'function') event.preventDefault()
+    mainWindow.webContents.send('app:navigate', command === 'browser-backward' ? 'back' : 'forward')
+  })
+
   // 窗口控制 IPC
   ipcMain.on('window:minimize', () => mainWindow.minimize())
   ipcMain.on('window:maximize', () => {
