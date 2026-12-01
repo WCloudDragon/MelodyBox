@@ -346,6 +346,8 @@ def init_db(app):
         'ALTER TABLE settings ADD COLUMN show_lyrics_translation INTEGER DEFAULT 1',
         "ALTER TABLE settings ADD COLUMN lyrics_source_order TEXT DEFAULT 'embedded,ttml'",
         'ALTER TABLE settings ADD COLUMN enable_online_lyrics INTEGER DEFAULT 1',
+        "ALTER TABLE settings ADD COLUMN transition_mode TEXT DEFAULT 'smart'",
+        'ALTER TABLE settings ADD COLUMN transition_seconds INTEGER DEFAULT 4',
     ]:
         try: conn.executescript(mig)
         except sqlite3.OperationalError: pass
@@ -368,6 +370,26 @@ def init_db(app):
             status TEXT DEFAULT 'miss',
             score REAL DEFAULT 0,
             checked_at REAL DEFAULT 0
+        )
+    ''')
+
+    # ========== 11.2 节拍分析缓存（无缝播放/智能过渡） ==========
+    # 按 song_id 唯一，文件 mtime 或分析器版本变化时视为失效
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS song_beat (
+            song_id INTEGER PRIMARY KEY,
+            bpm REAL DEFAULT 0,
+            beats TEXT DEFAULT '[]',
+            downbeats TEXT DEFAULT '[]',
+            energy TEXT DEFAULT '[]',
+            energy_hop REAL DEFAULT 0.5,
+            intro_silence REAL DEFAULT 0,
+            outro_silence REAL DEFAULT 0,
+            confidence REAL DEFAULT 0,
+            analyzer_version INTEGER DEFAULT 0,
+            file_mtime REAL DEFAULT 0,
+            analyzed_at REAL DEFAULT 0,
+            FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
         )
     ''')
 
@@ -804,6 +826,7 @@ def create_app():
     from routes.cloud import cloud_bp
     from routes.weather import weather_bp
     from routes.lyrics import lyrics_bp
+    from routes.analysis import analysis_bp
 
     app.register_blueprint(music_bp)
     app.register_blueprint(auth_bp)
@@ -815,6 +838,7 @@ def create_app():
     app.register_blueprint(cloud_bp)
     app.register_blueprint(weather_bp)
     app.register_blueprint(lyrics_bp)
+    app.register_blueprint(analysis_bp)
 
     # ==================== B/S 管理端静态托管 ====================
     # 管理端前端构建产物位于项目根目录 dist/（npm run build 生成 admin.html）

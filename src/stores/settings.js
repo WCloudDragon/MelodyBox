@@ -24,6 +24,8 @@ const SNAKE_TO_CAMEL = {
   weather_credential_id: 'weatherCredentialId',
   weather_project_id: 'weatherProjectId',
   weather_api_host: 'weatherApiHost',
+  transition_mode: 'transitionMode',
+  transition_seconds: 'transitionSeconds',
 }
 const CAMEL_TO_SNAKE = Object.fromEntries(
   Object.entries(SNAKE_TO_CAMEL).map(([k, v]) => [v, k])
@@ -89,6 +91,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const weatherCredentialId = ref('')
   const weatherProjectId = ref('')
   const weatherApiHost = ref('api.qweather.com')
+
+  // 无缝播放 / 智能节拍过渡
+  // off：不交叉；crossfade：按秒数普通交叉；smart：节拍对齐（失败自动降级普通交叉）
+  const transitionMode = ref('smart')
+  const transitionSeconds = ref(4)
 
   // 调试模式（前端 only，不持久化到后端）
   const debugMode = ref(false)
@@ -222,6 +229,8 @@ export const useSettingsStore = defineStore('settings', () => {
       weatherCredentialId.value = data.weatherCredentialId ?? ''
       weatherProjectId.value = data.weatherProjectId ?? ''
       weatherApiHost.value = data.weatherApiHost ?? 'api.qweather.com'
+      transitionMode.value = data.transitionMode ?? 'smart'
+      transitionSeconds.value = Math.min(12, Math.max(1, Number(data.transitionSeconds) || 4))
       _loaded = true
     } catch {}
   }
@@ -262,6 +271,8 @@ export const useSettingsStore = defineStore('settings', () => {
         body.weatherCredentialId = weatherCredentialId.value || ''
         body.weatherProjectId = weatherProjectId.value || ''
         body.weatherApiHost = weatherApiHost.value || 'api.qweather.com'
+        body.transitionMode = transitionMode.value
+        body.transitionSeconds = transitionSeconds.value
         await fetch(apiUrl('/api/settings'), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -356,6 +367,7 @@ export const useSettingsStore = defineStore('settings', () => {
     weatherCredentialId,
     weatherProjectId,
     weatherApiHost,
+    transitionMode, transitionSeconds,
     debugMode,
     loadSettings, saveSettings, saveSettingsImmediate, resetLyricsDefaults,
     applyQualityPreset,

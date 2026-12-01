@@ -41,6 +41,8 @@ SNAKE_TO_CAMEL = {
     'weather_credential_id': 'weatherCredentialId',
     'weather_project_id': 'weatherProjectId',
     'weather_api_host': 'weatherApiHost',
+    'transition_mode': 'transitionMode',
+    'transition_seconds': 'transitionSeconds',
 }
 
 CAMEL_TO_SNAKE = {v: k for k, v in SNAKE_TO_CAMEL.items()}
@@ -77,6 +79,8 @@ DEFAULT_SETTINGS = {
     'weather_credential_id': '',
     'weather_project_id': '',
     'weather_api_host': 'api.qweather.com',
+    'transition_mode': 'smart',
+    'transition_seconds': 4,
 }
 
 # SQLite 中所有 settings 列（不含 id）

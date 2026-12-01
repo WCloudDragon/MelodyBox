@@ -281,9 +281,24 @@ function choose(it) {
   addHistory(query.value)
   close()
   if (it.track) {
-    // 歌曲/历史/播放次数条目：直接播放（优先用曲库完整元数据）
+    // 以当前分组（歌曲/历史/播放次数）的完整结果作为播放队列：
+    // 只播单曲会让队列没有下一首，无缝过渡永远不会触发
+    const group = groups.value.find(g => g.items.includes(it))
+      || groups.value.find(g => g.type === it.kind)
+    const seen = new Set()
+    const queue = []
+    for (const raw of (group?.items || []).map(x => x.track)) {
+      if (!raw?.path || seen.has(raw.path)) continue
+      seen.add(raw.path)
+      queue.push(libraryStore.getTrackByPath(raw.path) || raw)
+    }
     const full = libraryStore.getTrackByPath(it.track.path) || it.track
-    playerStore.playAll([full], 0)
+    let idx = queue.findIndex(t => t.path === full.path)
+    if (idx < 0) {
+      queue.unshift(full)
+      idx = 0
+    }
+    playerStore.playAll(queue, idx)
     return
   }
   if (it.route) router.push(it.route)

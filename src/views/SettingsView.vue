@@ -290,6 +290,42 @@
       </div>
 
       <div class="settings-group">
+        <div class="settings-group__title">无缝播放</div>
+        <section class="settings-card">
+          <button class="setting-row setting-row--click" v-ripple @click="openPick($event, TRANSITION_MODE_OPTIONS, setTransitionMode, settingsStore.transitionMode)">
+            <span class="setting-title">过渡模式</span>
+            <span class="setting-value setting-value--pick">
+              {{ labelOf(TRANSITION_MODE_OPTIONS, settingsStore.transitionMode) }}
+              <svg class="setting-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <!-- 时长仅对普通交叉有效：智能节拍按整小节自动决定，关闭模式无过渡 -->
+          <div class="setting-collapse" :class="{ 'is-open': settingsStore.transitionMode === 'crossfade' }">
+            <div class="setting-collapse__inner" :inert="settingsStore.transitionMode !== 'crossfade'">
+              <div class="setting-row setting-row--slider">
+                <div class="setting-row__head">
+                  <span class="setting-title">过渡时长</span>
+                  <span class="setting-value">{{ settingsStore.transitionSeconds }} 秒</span>
+                </div>
+                <el-slider
+                  v-model="settingsStore.transitionSeconds"
+                  :min="1" :max="12" :step="1"
+                  class="setting-slider"
+                  @change="settingsStore.saveSettings()"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-value">按需分析当前曲与下一首的节拍及首尾静音（不扫描全库）：智能节拍按整小节自动对齐，普通交叉按上方秒数淡入淡出；分析不可用时回退普通交叉</span>
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-value">同一专辑的连续曲目在交叉淡化与智能节拍下都无缝衔接（约 0.35 秒补缝），无需单独开关</span>
+          </div>
+        </section>
+      </div>
+
+      <div class="settings-group">
         <div class="settings-group__title">画质与性能</div>
         <section class="settings-card">
           <button class="setting-row setting-row--click" v-ripple @click="openPick($event, QUALITY_OPTIONS, setQualityPreset, settingsStore.qualityPreset)">
@@ -644,6 +680,11 @@ const LYRICS_SOURCE_OPTIONS = [
   { label: '内嵌优先', value: 'embedded,ttml' },
   { label: '在线逐字优先', value: 'ttml,embedded' }
 ]
+const TRANSITION_MODE_OPTIONS = [
+  { label: '关闭', value: 'off' },
+  { label: '普通交叉淡化', value: 'crossfade' },
+  { label: '智能节拍', value: 'smart' }
+]
 
 const pickMenu = ref({ visible: false, x: 0, y: 0 })
 const pickItems = ref([])
@@ -678,6 +719,10 @@ function setKaraokeMode(v) {
 }
 function setRhythmFps(v) {
   settingsStore.rhythmFps = v
+  settingsStore.saveSettings()
+}
+function setTransitionMode(v) {
+  settingsStore.transitionMode = v
   settingsStore.saveSettings()
 }
 function setViewLines(v) {
@@ -985,16 +1030,19 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   padding: 10px 18px;
   gap: 14px;
 }
-/* 跟随系统主题色时整行收起：grid-template-rows 0fr ↔ 1fr 平滑改变高度 */
-.accent-collapse {
+/* 设置项收起/展开：grid-template-rows 0fr ↔ 1fr 平滑改变高度（主题色、过渡时长共用） */
+.accent-collapse,
+.setting-collapse {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   transition: grid-template-rows 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
               opacity 0.22s ease;
 }
-.accent-collapse.is-open { grid-template-rows: 1fr; opacity: 1; }
-.accent-collapse__inner { min-height: 0; overflow: hidden; }
+.accent-collapse.is-open,
+.setting-collapse.is-open { grid-template-rows: 1fr; opacity: 1; }
+.accent-collapse__inner,
+.setting-collapse__inner { min-height: 0; overflow: hidden; }
 .accent-swatches {
   display: flex; align-items: center; justify-content: flex-end;
   flex-wrap: wrap; gap: 10px;

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useAiStore } from './ai'
 import { useLibraryStore } from './library'
+import { useSettingsStore } from './settings'
 import { apiUrl, audioUrl } from '@/config/api'
 
 // ==================== 播放模式注册表（单一定义源） ====================
@@ -85,8 +86,611 @@ export const usePlayerStore = defineStore('player', () => {
   let _pendingSeek = 0
 
   // 返回当前真实播放时间（绕过 timeupdate 节流，适用于逐字歌词动画等高频场景）
+  // 过渡期间仍指向淡出中的 Deck，提交时才切到下一首，保证歌词与听到的声音一致
   function getLiveTime() {
     return (audio.value?.currentTime || 0) + _seekOffset
+  }
+
+  // ==================== 过渡规划与执行 ====================
+
+  // DevTools 日志：kind 便于过滤（plan/degrade/arm/start/commit/cancel/skip/beat）
+  // 降级与取消用 warn，其余用 info；transitionDebug 保留最近一次事件供界面/调试读取
+  function _noteTransition(kind, detail) {
+    const payload = { at: Date.now(), kind, ...detail }
+    transitionDebug.value = payload
+    const warn = kind === 'cancel' || kind === 'degrade'
+    // skip/degrade/cancel 把原因直接写进消息行，Console 不展开对象也能看到
+    const reason = (kind === 'skip' || kind === 'degrade' || kind === 'cancel') && detail?.reason
+      ? ` (${detail.reason})`
+      : ''
+    const head = `%c[transition] ${kind}${reason}`
+    const style = warn
+      ? 'color:#e6a23c;font-weight:600'
+      : 'color:#2f9e44;font-weight:600'
+    if (warn) console.warn(head, style, detail)
+    else console.info(head, style, detail)
+  }
+
+  // 同一首曲的同一原因只提示一次，避免 timeupdate 每 250ms 刷屏
+  const _skipNotes = new Set()
+
+  function _noteSkip(reason, extra) {
+    const key = `${currentIndex.value}:${reason}`
+    if (_skipNotes.has(key)) return
+    _skipNotes.add(key)
+    _noteTransition('skip', {
+      reason,
+      track: currentTrack.value?.title || '',
+      ...extra
+    })
+  }
+
+  // 本地曲目才有可分析的库内 ID；云端曲目没有本地文件，直接走普通交叉
+  function _beatId(track) {
+    if (!track || track.source === 'cloud') return null
+    const id = Number(track.id)
+    return Number.isFinite(id) && id > 0 ? id : null
+  }
+
+  // 分析队列收敛：只同步「当前曲 + 下一首」；空集合表示没有下一首，后端会丢弃排队任务
+  let _lastBeatSyncKey = ''
+  let _lastBeatSyncAt = 0
+
+  function _syncBeats(entries) {
+    const ids = entries.map(e => e.id)
+    const key = ids.join(',')
+    const now = Date.now()
+    // 全部已就绪：不需要再请求
+    if (ids.length > 0 && ids.every(id => _beatCache.get(id)?.status === 'ready')) {
+      _lastBeatSyncKey = key
+      return
+    }
+    if (!key) {
+      // 没有下一首：只在状态变化时发一次空同步
+      if (_lastBeatSyncKey === '') return
+      _lastBeatSyncKey = ''
+      _lastBeatSyncAt = now
+    } else {
+      if (key === _lastBeatSyncKey && now - _lastBeatSyncAt < 3000) return
+      if (key !== _lastBeatSyncKey) _noteTransition('beat', { action: 'sync', ids })
+      _lastBeatSyncKey = key
+      _lastBeatSyncAt = now
+    }
+
+    const titles = new Map(entries.map(e => [e.id, e.title]))
+    fetch(apiUrl('/api/analysis/beat/prefetch'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ songIds: ids })
+    }).then(res => (res.ok ? res.json() : null)).then(data => {
+      for (const item of data?.items || []) {
+        if (!item || item.songId == null) continue
+        if (item.status === 'ready' || item.status === 'error' || item.status === 'unavailable') {
+          const sid = Number(item.songId)
+          const prev = _beatCache.get(sid)
+          _beatCache.set(sid, item)
+          // 只在状态发生变化时输出，避免轮询刷屏
+          if (prev?.status !== item.status) {
+            _noteTransition('beat', {
+              action: item.status,
+              songId: sid,
+              title: titles.get(sid) || '',
+              bpm: item.bpm,
+              confidence: item.confidence,
+              reason: item.reason,
+              error: item.error
+            })
+          }
+        }
+      }
+    }).catch((err) => {
+      _noteTransition('beat', { action: 'sync_failed', ids, error: String(err?.message || err) })
+    })
+  }
+
+  function _prefetchTransitionData() {
+    const settings = useSettingsStore()
+    if (settings.transitionMode === 'off') {
+      _syncBeats([])
+      return
+    }
+    if (playMode.value === 'repeat-one') {
+      _syncBeats([])
+      return
+    }
+    const cur = currentTrack.value
+    const idx = _peekNextIndex()
+    const nextTrack = idx >= 0 ? queue.value[idx] : null
+    // 没有下一首：不可能发生过渡，不做分析并清空后端排队任务
+    if (!nextTrack) {
+      _syncBeats([])
+      return
+    }
+    // 同专辑始终无缝补缝，不需要节拍/静音数据
+    if (_sameAlbum(cur, nextTrack)) {
+      _syncBeats([])
+      return
+    }
+    const entries = []
+    const curId = _beatId(cur)
+    if (curId) entries.push({ id: curId, title: cur?.title || '' })
+    const nextId = _beatId(nextTrack)
+    if (nextId) entries.push({ id: nextId, title: nextTrack.title || '' })
+    _syncBeats(entries)
+  }
+
+  // 自然结束时的下一首索引（与 next() 的循环逻辑保持一致）
+  function _peekNextIndex() {
+    if (queue.value.length < 2) return -1
+    let i = currentIndex.value + 1
+    if (i >= queue.value.length) {
+      if (playMode.value === 'repeat' || playMode.value === 'shuffle') i = 0
+      else return -1
+    }
+    return i
+  }
+
+  function _normText(s) {
+    return String(s || '').trim().toLowerCase()
+  }
+
+  // 同专辑判定：专辑名与艺人一致，且不是"未知专辑"这类兜底值
+  function _sameAlbum(a, b) {
+    const al1 = _normText(a?.album)
+    const al2 = _normText(b?.album)
+    if (!al1 || !al2 || al1 === '未知专辑' || al2 === '未知专辑') return false
+    return al1 === al2 && _normText(a?.artist) === _normText(b?.artist)
+  }
+
+  // 在目标时间附近找一个小节线/拍点，让淡出从节拍边界开始
+  function _pickBoundary(beat, target) {
+    let best = null
+    for (const t of beat?.downbeats || []) {
+      const d = Math.abs(t - target)
+      if (d <= 0.55 && (!best || d < best.d)) best = { time: t, d, kind: 'downbeat' }
+    }
+    if (best) return best
+    for (const t of beat?.beats || []) {
+      const d = Math.abs(t - target)
+      if (d <= 0.25 && (!best || d < best.d)) best = { time: t, d, kind: 'beat' }
+    }
+    return best
+  }
+
+  // 片尾可跳过的静音：至少 1 秒才处理，最多 20 秒或 20% 时长
+  function _planningEnd(total, beat) {
+    if (!beat || beat.status !== 'ready') return total
+    const raw = Number(beat.outroSilence) || 0
+    if (raw < 1.0) return total
+    const cap = Math.min(20, Math.max(0, total * 0.2))
+    return Math.max(1, total - Math.min(raw, cap))
+  }
+
+  // 片头静音跳过上限 8 秒，避免误判时把有效前奏整段跳过
+  function _introSkip(beat) {
+    if (!beat || beat.status !== 'ready') return 0
+    return Math.min(8, Math.max(0, (Number(beat.introSilence) || 0) - 0.15))
+  }
+
+  // 下一首的切入位置：跳过片头静音，落在第一个小节线/拍点上
+  function _nextEntryStart(beat) {
+    const intro = _introSkip(beat)
+    const down = (beat?.downbeats || []).find(t => t >= intro)
+    if (down != null) return down
+    const b = (beat?.beats || []).find(t => t >= intro)
+    return b != null ? b : intro
+  }
+
+  // 普通交叉（也是所有智能失败时的降级目标）：同秒数、从下一首开头淡入
+  function _plainPlan(idx, total, seconds, reason, nextTrack, nextBeat, curBeat) {
+    const end = _planningEnd(total, curBeat)
+    const fade = Math.min(seconds, Math.max(0.3, end * 0.6))
+    return {
+      type: 'crossfade',
+      targetIndex: idx,
+      targetPath: nextTrack.path,
+      fadeDuration: fade,
+      fadeStart: Math.max(0, end - fade),
+      endAt: end,
+      incomingStart: _introSkip(nextBeat),
+      bars: 0,
+      reason
+    }
+  }
+
+  // 节拍数据是否仍在分析中（用于把规划时机推迟到数据就绪）
+  function _smartDataPending() {
+    const idx = _peekNextIndex()
+    if (idx < 0) return false
+    const cur = _beatCache.get(_beatId(currentTrack.value))
+    const next = _beatCache.get(_beatId(queue.value[idx]))
+    const pending = (v) => !v || v.status === 'queued' || v.status === 'running'
+    return pending(cur) || pending(next)
+  }
+
+  function _buildPlan(total) {
+    const settings = useSettingsStore()
+    const idx = _peekNextIndex()
+    if (idx < 0) return null
+    const cur = currentTrack.value
+    const nextTrack = queue.value[idx]
+    if (!cur || !nextTrack?.url) return null
+    const seconds = Math.min(12, Math.max(1, Number(settings.transitionSeconds) || 4))
+
+    // 已缓存的分析数据（可能来自上一轮播放/上一模式）
+    const curId = _beatId(cur)
+    const nextId = _beatId(nextTrack)
+    const bc = curId ? _beatCache.get(curId) : null
+    const bn = nextId ? _beatCache.get(nextId) : null
+
+    if (settings.transitionMode === 'off') return null
+
+    // 同专辑连续曲目：不分模式都用短交叉补缝，避免专辑曲目之间出现静音
+    if (_sameAlbum(cur, nextTrack)) {
+      const fade = Math.min(0.35, seconds)
+      return {
+        type: 'gapless',
+        targetIndex: idx,
+        targetPath: nextTrack.path,
+        fadeDuration: fade,
+        fadeStart: Math.max(0, total - fade),
+        endAt: total,
+        incomingStart: 0,
+        bars: 0
+      }
+    }
+
+    if (settings.transitionMode !== 'smart') {
+      return _plainPlan(idx, total, seconds, 'mode_crossfade', nextTrack, bn, bc)
+    }
+    // 智能节拍及其降级统一用固定目标时长：时长滑块只服务普通交叉
+    const smartSeconds = 4
+    // seek 偏移：Deck 时间线从偏移处开始，节拍数据是整曲时间，无法直接对齐，先走普通交叉
+    if (_seekOffset > 0) {
+      return _plainPlan(idx, total, smartSeconds, 'seek_offset', nextTrack, bn, bc)
+    }
+
+    // 智能节拍：必须两首都分析完成且置信度达标，否则降级为普通交叉
+    if (!curId || !nextId) return _plainPlan(idx, total, smartSeconds, 'no_analysis_source', nextTrack, bn, bc)
+    if (!bc || bc.status !== 'ready') {
+      return _plainPlan(idx, total, smartSeconds, bc?.status === 'error' ? 'analysis_failed' : 'beat_pending', nextTrack, bn, null)
+    }
+    if (!bn || bn.status !== 'ready') {
+      return _plainPlan(idx, total, smartSeconds, bn?.status === 'error' ? 'analysis_failed' : 'beat_pending', nextTrack, bn, bc)
+    }
+    if ((bc.confidence ?? 0) < 0.35 || (bn.confidence ?? 0) < 0.35) {
+      return _plainPlan(idx, total, smartSeconds, 'low_confidence', nextTrack, bn, bc)
+    }
+
+    const bpmCur = Number(bc.bpm) || 0
+    const bpmNext = Number(bn.bpm) || 0
+    if (!bpmCur || !bpmNext) return _plainPlan(idx, total, smartSeconds, 'no_bpm', nextTrack, bn, bc)
+
+    // 固定目标秒数换算为整小节（4/4）；BPM 差较大时缩短到 1–2 小节，差距过大改为节拍卡点
+    const end = _planningEnd(total, bc)
+    const barDur = 240 / bpmCur
+    let bars = Math.min(8, Math.max(1, Math.round(smartSeconds / barDur)))
+    let fade = bars * barDur
+    const ratio = bpmNext / bpmCur
+    const diff = Math.abs(ratio - 1)
+    let strategy = 'bars'
+    if (diff > 0.35) {
+      strategy = 'cut'
+      bars = 0
+      fade = Math.max(0.35, Math.min(0.7, smartSeconds * 0.12))
+    } else if (diff > 0.18) {
+      strategy = 'short'
+      bars = Math.max(1, Math.min(bars, 2))
+      fade = bars * barDur
+    }
+    fade = Math.min(fade, Math.max(0.3, end * 0.5))
+
+    const target = Math.max(0, end - fade)
+    const boundary = _pickBoundary(bc, target)
+    // 小节线不能落进片尾静音区
+    const fadeStart = Math.min(boundary ? boundary.time : target, Math.max(0, end - 0.3))
+    return {
+      type: 'smart',
+      targetIndex: idx,
+      targetPath: nextTrack.path,
+      fadeDuration: Math.max(0.3, end - fadeStart),
+      fadeStart,
+      endAt: end,
+      incomingStart: _nextEntryStart(bn),
+      bars,
+      bpmCur,
+      bpmNext,
+      strategy,
+      boundary: boundary?.kind || 'none',
+      confidence: Math.min(bc.confidence ?? 0, bn.confidence ?? 0)
+    }
+  }
+
+  // 由当前 Deck 的 timeupdate 驱动：规划 → 预载 → 到点淡出
+  function _tickTransition() {
+    if (_transition) return
+    if (!isPlaying.value) return
+    const settings = useSettingsStore()
+    if (settings.transitionMode === 'off') {
+      _noteSkip('mode_off')
+      return
+    }
+    if (playMode.value === 'repeat-one') {
+      _noteSkip('repeat_one')
+      return
+    }
+    const deck = _decks[_activeDeck]
+    if (!deck) return
+
+    const now = Date.now()
+    if (now - _lastPrefetchAt >= 5000) {
+      _lastPrefetchAt = now
+      _prefetchTransitionData()
+    }
+
+    const total = deck.duration
+    if (!Number.isFinite(total) || total <= 0) return
+
+    // 明确区分「没有下一首」和「最后一首」：避免统一落到模糊的 no_plan
+    const nextIdx = _peekNextIndex()
+    if (nextIdx < 0) {
+      _noteSkip(
+        queue.value.length < 2 ? 'no_next' : 'last_track',
+        { queueLength: queue.value.length, mode: playMode.value }
+      )
+      return
+    }
+    const nextTrack = queue.value[nextIdx]
+    if (!nextTrack) {
+      _noteSkip('no_next')
+      return
+    }
+    if (!nextTrack.url) {
+      _noteSkip('next_no_url', { to: nextTrack.title || '' })
+      return
+    }
+    // 关闭过渡但开启同专辑无缝时，只有同专辑曲目才继续
+    if (settings.transitionMode === 'off' && !_sameAlbum(currentTrack.value, nextTrack)) {
+      _noteSkip('mode_off')
+      return
+    }
+
+    // 有效结尾：扣除可跳过的片尾静音，规划、等待与预载都按它计算
+    const totalEnd = _planningEnd(total, _beatCache.get(_beatId(currentTrack.value)))
+    const remainingToEnd = totalEnd - deck.currentTime
+
+    if (!_plan) {
+      if (now < _planSkipUntil) return
+      // 提前规划：即使分析未完成也先落普通计划，数据到齐后可升级
+      if (remainingToEnd > 45) return
+      const plan = _buildPlan(total)
+      if (!plan) {
+        _planSkipUntil = now + 2000
+        _noteSkip('no_plan', { remaining: Number(remainingToEnd.toFixed(1)), mode: settings.transitionMode })
+        return
+      }
+      if (queue.value[plan.targetIndex]?.path !== plan.targetPath) return
+      _plan = plan
+      const degrade = plan.type === 'crossfade' && plan.reason !== 'mode_crossfade'
+      _noteTransition(degrade ? 'degrade' : 'plan', {
+        from: currentTrack.value?.title || '',
+        to: queue.value[plan.targetIndex]?.title || '',
+        type: plan.type,
+        reason: plan.reason,
+        fade: Number(plan.fadeDuration.toFixed(2)),
+        fadeStart: Number(plan.fadeStart.toFixed(2)),
+        incomingStart: Number((plan.incomingStart || 0).toFixed(2)),
+        outroSkip: Number(Math.max(0, total - plan.endAt).toFixed(1)),
+        bars: plan.bars,
+        bpmCur: plan.bpmCur,
+        bpmNext: plan.bpmNext,
+        strategy: plan.strategy,
+        boundary: plan.boundary,
+        confidence: plan.confidence
+      })
+    } else {
+      // 分析数据晚到：在淡出开始前允许把普通交叉升级为智能节拍
+      _maybeUpgradePlan(total, deck)
+    }
+
+    if (_plan.fadeStart - deck.currentTime > 3.5) return
+    _armTransition(_plan)
+  }
+
+  // 降级计划在节拍数据到齐后重新规划；必须在淡出点前留出预载时间
+  function _maybeUpgradePlan(total, deck) {
+    if (!_plan || _plan.type !== 'crossfade' || _plan.reason !== 'beat_pending') return
+    if (useSettingsStore().transitionMode !== 'smart') return
+    if (_smartDataPending()) return
+    const now = Date.now()
+    if (now - _lastUpgradeAt < 1000) return
+    _lastUpgradeAt = now
+    const upgrade = _buildPlan(total)
+    if (!upgrade || upgrade.type === 'crossfade') return
+    if (upgrade.fadeStart - deck.currentTime < 1.5) return
+    const before = _plan
+    _plan = upgrade
+    _noteTransition('upgrade', {
+      from: currentTrack.value?.title || '',
+      to: queue.value[upgrade.targetIndex]?.title || '',
+      oldType: before.type,
+      type: upgrade.type,
+      fade: Number(upgrade.fadeDuration.toFixed(2)),
+      fadeStart: Number(upgrade.fadeStart.toFixed(2)),
+      incomingStart: Number((upgrade.incomingStart || 0).toFixed(2)),
+      outroSkip: Number(Math.max(0, total - upgrade.endAt).toFixed(1))
+    })
+  }
+
+  function _armTransition(plan) {
+    if (_transition) return
+    const nextTrack = queue.value[plan.targetIndex]
+    if (!nextTrack?.url || nextTrack.path !== plan.targetPath) {
+      _noteSkip('next_unavailable', { to: nextTrack?.title || '', hasUrl: !!nextTrack?.url })
+      _plan = null
+      return
+    }
+    const incoming = _decks[1 - _activeDeck]
+    if (!incoming) return
+    try { incoming.pause() } catch {}
+    incoming.volume = 0
+    incoming.src = nextTrack.url
+    try { incoming.load() } catch {}
+    const applySeek = () => {
+      try { incoming.currentTime = plan.incomingStart || 0 } catch {}
+    }
+    if (incoming.readyState >= 1) applySeek()
+    else incoming.addEventListener('loadedmetadata', applySeek, { once: true })
+
+    _transition = {
+      phase: 'arming',
+      plan,
+      incomingDeck: incoming,
+      outgoingDeck: _decks[_activeDeck]
+    }
+    _noteTransition('arm', {
+      from: currentTrack.value?.title || '',
+      to: nextTrack.title,
+      type: plan.type,
+      fade: Number(plan.fadeDuration.toFixed(2)),
+      incomingStart: Number((plan.incomingStart || 0).toFixed(2)),
+      endAt: Number((plan.endAt || 0).toFixed(1))
+    })
+    clearInterval(_armTimer)
+    _armTimer = setInterval(_checkTransitionStart, 50)
+  }
+
+  function _checkTransitionStart() {
+    const tr = _transition
+    if (!tr || tr.phase !== 'arming') {
+      clearInterval(_armTimer)
+      _armTimer = null
+      return
+    }
+    if (!isPlaying.value) {
+      _cancelTransition('paused')
+      return
+    }
+    const out = tr.outgoingDeck
+    if (!out || !Number.isFinite(out.duration)) {
+      _cancelTransition('no_duration')
+      return
+    }
+    if (out.currentTime + 0.03 < tr.plan.fadeStart) return
+    _runTransition()
+  }
+
+  function _runTransition() {
+    const tr = _transition
+    if (!tr) return
+    clearInterval(_armTimer)
+    _armTimer = null
+    const out = tr.outgoingDeck
+    const inc = tr.incomingDeck
+    // 收口到规划的有效结尾（扣除片尾静音），迟启动时自动缩短淡出，避免切掉正片
+    const endAt = Number.isFinite(tr.plan.endAt) ? tr.plan.endAt : (out.duration || 0)
+    const remaining = Math.max(0.3, endAt - out.currentTime)
+    tr.phase = 'running'
+    tr.fadeDuration = Math.max(0.3, Math.min(tr.plan.fadeDuration, remaining))
+    tr.startedAt = performance.now()
+    inc.volume = 0
+    try { inc.currentTime = tr.plan.incomingStart || 0 } catch {}
+    inc.play().catch((err) => {
+      // 播放被拒绝（解码失败/策略限制）：放弃过渡，让当前曲继续
+      if (err?.name !== 'AbortError') _cancelTransition('next_play_failed')
+    })
+    clearInterval(_transitionTimer)
+    _transitionTimer = setInterval(_tickEnvelope, 25)
+    _noteTransition('start', {
+      from: currentTrack.value?.title || '',
+      to: queue.value[tr.plan.targetIndex]?.title || '',
+      fade: Number(tr.fadeDuration.toFixed(2)),
+      incomingStart: Number((tr.plan.incomingStart || 0).toFixed(2)),
+      type: tr.plan.type,
+      late: Number((out.currentTime - tr.plan.fadeStart).toFixed(3)),
+      endAt: Number((tr.plan.endAt || 0).toFixed(1)),
+      readyState: inc.readyState
+    })
+  }
+
+  // 等功率交叉：out = cos，in = sin，听感响度平稳
+  function _tickEnvelope() {
+    const tr = _transition
+    if (!tr || tr.phase !== 'running') {
+      clearInterval(_transitionTimer)
+      _transitionTimer = null
+      return
+    }
+    const p = Math.min(1, (performance.now() - tr.startedAt) / (tr.fadeDuration * 1000))
+    const base = isMuted.value ? 0 : volume.value
+    tr.outgoingDeck.volume = Math.max(0, Math.min(1, base * Math.cos(p * Math.PI / 2)))
+    tr.incomingDeck.volume = Math.max(0, Math.min(1, base * Math.sin(p * Math.PI / 2)))
+    if (p >= 1) _commitTransition()
+  }
+
+  function _commitTransition() {
+    const tr = _transition
+    if (!tr) return
+    _transition = null
+    clearInterval(_transitionTimer)
+    _transitionTimer = null
+    clearInterval(_armTimer)
+    _armTimer = null
+
+    const inc = tr.incomingDeck
+    const out = tr.outgoingDeck
+    const track = queue.value[tr.plan.targetIndex]
+    const fromTitle = currentTrack.value?.title || ''
+    // 上一曲按"完整听完"结算（音量为 0、临近结尾）
+    _reportComplete()
+    try { out.pause() } catch {}
+    out.volume = volume.value
+    inc.volume = volume.value
+
+    _activeDeck = _decks.indexOf(inc)
+    audio.value = inc
+    _seekOffset = 0
+    currentIndex.value = tr.plan.targetIndex
+    currentTime.value = inc.currentTime
+    duration.value = Number.isFinite(inc.duration) && inc.duration > 0
+      ? inc.duration
+      : (track?.duration || 0)
+    _playTracked = false
+    _trackStartedAt = Date.now()
+    _lastTrackInfo = track
+    isPlaying.value = !inc.paused
+    songChangeDirection.value = 'next'
+    _plan = null
+    _planSkipUntil = 0
+    _lastUpgradeAt = 0
+    _skipNotes.clear()
+    _noteTransition('commit', {
+      from: fromTitle,
+      to: track?.title || '',
+      incomingAt: Number((inc.currentTime || 0).toFixed(2)),
+      duration: Number((Number.isFinite(inc.duration) ? inc.duration : 0).toFixed(2))
+    })
+    _prefetchTransitionData()
+  }
+
+  function _cancelTransition(reason) {
+    if (!_transition) return
+    const tr = _transition
+    _transition = null
+    clearInterval(_transitionTimer)
+    _transitionTimer = null
+    clearInterval(_armTimer)
+    _armTimer = null
+    try { tr.incomingDeck.pause() } catch {}
+    tr.incomingDeck.volume = 0
+    tr.outgoingDeck.volume = volume.value
+    _plan = null
+    _noteTransition('cancel', {
+      reason,
+      phase: tr.phase,
+      from: currentTrack.value?.title || '',
+      to: queue.value[tr.plan.targetIndex]?.title || ''
+    })
   }
 
   // 深拷贝队列
@@ -109,98 +713,173 @@ export const usePlayerStore = defineStore('player', () => {
     return arr
   }
 
+  // ==================== 双 Deck 播放层 ====================
+  // 两个 Audio 元素常驻：过渡时两首同时播放，各自改元素音量做等功率交叉，
+  // 提交时切换 audio 指向。两个元素在首次播放时一起接入 analyser 链路，
+  // 避免提交瞬间才接线产生爆音。
+  const transitionDebug = ref(null)
+  const _decks = []
+  let _activeDeck = 0
+  let _pipelineReady = false
+  let _pipelinePending = null
+
+  // 过渡状态：arming（预载下一首，等待淡出点）→ running（音量交叉）→ committed
+  let _transition = null
+  let _transitionTimer = null
+  let _armTimer = null
+  // 当前曲的过渡规划（缓存到曲目切换/跳转/设置变更时失效）
+  let _plan = null
+  let _planSkipUntil = 0
+  let _lastUpgradeAt = 0
+  // 节拍数据缓存与分析同步节流
+  let _beatCache = new Map()
+  let _lastPrefetchAt = 0
+
+  function _createDeck() {
+    const el = new Audio()
+    el.crossOrigin = 'anonymous'    // Web Audio API 取流必备
+    el.preload = 'auto'
+    el.volume = volume.value
+    el.addEventListener('play', () => _ensurePipeline())
+    el.addEventListener('timeupdate', () => _onTimeUpdate(el))
+    el.addEventListener('loadedmetadata', () => _onLoadedMetadata(el))
+    el.addEventListener('ended', () => _onEnded(el))
+    el.addEventListener('error', () => _onError(el))
+    el.addEventListener('progress', () => _onProgress(el))
+    return el
+  }
+
+  // Web Audio 频谱分析管线：两个 Deck 都接到同一个 analyser → destination
+  function _ensurePipeline() {
+    if (_pipelineReady) return
+    if (_pipelinePending) return _pipelinePending
+    _pipelinePending = _setupPipeline().finally(() => { _pipelinePending = null })
+    return _pipelinePending
+  }
+
+  async function _setupPipeline() {
+    try {
+      const ctx = _warmCtx || new AudioContext()
+      let analyser = _warmAnalyser
+      if (!analyser) {
+        analyser = ctx.createAnalyser()
+        analyser.fftSize = 128           // 64 频段，性能优先
+        analyser.smoothingTimeConstant = 0.6
+        _warmCtx = ctx
+        _warmAnalyser = analyser
+      }
+      // 预热创建的是挂起状态：先在用户手势内恢复，再接线（避免静音窗口）
+      if (ctx.state === 'suspended') {
+        try { await ctx.resume() } catch {}
+      }
+      if (ctx.state !== 'running') return
+
+      analyser.connect(ctx.destination) // 手动路由到扬声器，否则无声
+      for (const el of _decks) {
+        if (el && !el._mbSource) {
+          el._mbSource = ctx.createMediaElementSource(el)
+          el._mbSource.connect(analyser)
+        }
+      }
+      audioCtx.value = ctx
+      analyserNode.value = analyser
+      _pipelineReady = true
+    } catch (e) {
+      console.warn('[audio-rhythm] AudioContext 初始化失败:', e)
+    }
+  }
+
+  function _onTimeUpdate(el) {
+    if (el !== _decks[_activeDeck]) return
+    currentTime.value = el.currentTime + _seekOffset
+    // 最低试听 30 秒计为一次有效播放（对齐 Spotify 标准）
+    if (!_playTracked && el.currentTime >= 30) {
+      const track = currentTrack.value
+      if (track) {
+        _playTracked = true
+        _trackPlay(track)
+      }
+    }
+    _tickTransition()
+  }
+
+  function _onLoadedMetadata(el) {
+    if (el !== _decks[_activeDeck]) return
+    // seek 偏移时流时长是裁剪后的，不要覆盖完整时长
+    if (_seekOffset === 0) {
+      duration.value = el.duration
+    }
+  }
+
+  function _onEnded(el) {
+    if (el !== _decks[_activeDeck]) return
+    if (_transition) {
+      // 淡出收尾时正好播完：提前提交（正常情况定时器会先提交）
+      if (_transition.phase === 'running') {
+        _commitTransition()
+      } else {
+        _cancelTransition('ended_before_start')
+        _finishEnded()
+      }
+      return
+    }
+    _finishEnded()
+  }
+
+  function _finishEnded() {
+    // 短曲（不足 30 秒）播完也计为有效播放
+    if (!_playTracked) {
+      _playTracked = true
+      const track = currentTrack.value
+      if (track) _trackPlay(track)
+    }
+    // 听完反馈（画像正样本）
+    _reportComplete()
+    // 单曲循环：显式归零重播。同 src 再次赋值浏览器不重载、从末尾 resume 会立即再 ended，
+    // play(同 index) 是失效的（历史 bug：单曲循环表现为播完即停）
+    if (playMode.value === 'repeat-one') {
+      _playTracked = false
+      _trackStartedAt = Date.now()
+      _seekOffset = 0
+      currentTime.value = 0
+      if (audio.value) {
+        audio.value.currentTime = 0
+        audio.value.play().then(() => { isPlaying.value = true }).catch(() => {})
+      }
+      return
+    }
+    next()
+  }
+
+  function _onError(el) {
+    const a = el
+    const codes = { 1: 'MEDIA_ERR_ABORTED', 2: 'MEDIA_ERR_NETWORK', 3: 'MEDIA_ERR_DECODE', 4: 'MEDIA_ERR_SRC_NOT_SUPPORTED' }
+    console.error('音频播放错误:', codes[a.error?.code] || a.error?.code, a.error?.message || '', a.src)
+    if (el !== _decks[_activeDeck]) {
+      // 下一首预载失败：取消过渡，交给正常 ended → next() 流程重试
+      if (_transition && _transition.incomingDeck === el) _cancelTransition('next_load_error')
+      return
+    }
+    next()
+  }
+
+  function _onProgress(el) {
+    if (el !== _decks[_activeDeck]) return
+    if (el.buffered.length > 0) {
+      const end = el.buffered.end(el.buffered.length - 1)
+      if (el.duration > 0) {
+        bufferedPercent.value = Math.min(100, (end / el.duration) * 100)
+      }
+    }
+  }
+
   // 初始化音频
   function initAudio() {
     if (audio.value) return
-    audio.value = new Audio()
-    audio.value.crossOrigin = 'anonymous'    // Web Audio API 取流必备
-    audio.value.preload = 'auto'
-    audio.value.volume = volume.value
-
-    // 创建 Web Audio 频谱分析管线（只在首次播放时初始化一次）
-    audio.value.addEventListener('play', async () => {
-      if (audioCtx.value) return
-      try {
-        let ctx = _warmCtx
-        let analyser = _warmAnalyser
-
-        // 预热创建的是挂起状态：先在用户手势内恢复，再接线（避免静音窗口）
-        if (ctx && ctx.state === 'suspended') {
-          try { await ctx.resume() } catch {}
-        }
-        // 预热未完成或 resume 失败：手势内同步兜底创建（与旧行为一致）
-        if (!ctx || !analyser || ctx.state !== 'running') {
-          ctx = new AudioContext()
-          analyser = ctx.createAnalyser()
-          analyser.fftSize = 128           // 64 频段，性能优先
-          analyser.smoothingTimeConstant = 0.6
-        }
-
-        const src = ctx.createMediaElementSource(audio.value)
-        src.connect(analyser)
-        analyser.connect(ctx.destination) // 手动路由到扬声器，否则无声
-        audioCtx.value = ctx
-        analyserNode.value = analyser
-      } catch (e) {
-        console.warn('[audio-rhythm] AudioContext 初始化失败:', e)
-      }
-    }, { once: true })
-
-    audio.value.addEventListener('timeupdate', () => {
-      currentTime.value = audio.value.currentTime + _seekOffset
-      // 最低试听 30 秒计为一次有效播放（对齐 Spotify 标准）
-      if (!_playTracked && audio.value.currentTime >= 30) {
-        const track = currentTrack.value
-        if (track) {
-          _playTracked = true
-          _trackPlay(track)
-        }
-      }
-    })
-    audio.value.addEventListener('loadedmetadata', () => {
-      // seek 偏移时流时长是裁剪后的，不要覆盖完整时长
-      if (_seekOffset === 0) {
-        duration.value = audio.value.duration
-      }
-    })
-    audio.value.addEventListener('ended', () => {
-      // 短曲（不足 30 秒）播完也计为有效播放
-      if (!_playTracked) {
-        _playTracked = true
-        const track = currentTrack.value
-        if (track) _trackPlay(track)
-      }
-      // 听完反馈（画像正样本）
-      _reportComplete()
-      // 单曲循环：显式归零重播。同 src 再次赋值浏览器不重载、从末尾 resume 会立即再 ended，
-      // play(同 index) 是失效的（历史 bug：单曲循环表现为播完即停）
-      if (playMode.value === 'repeat-one') {
-        _playTracked = false
-        _trackStartedAt = Date.now()
-        _seekOffset = 0
-        currentTime.value = 0
-        if (audio.value) {
-          audio.value.currentTime = 0
-          audio.value.play().then(() => { isPlaying.value = true }).catch(() => {})
-        }
-        return
-      }
-      next()
-    })
-    audio.value.addEventListener('error', (e) => {
-      const a = audio.value
-      const codes = { 1: 'MEDIA_ERR_ABORTED', 2: 'MEDIA_ERR_NETWORK', 3: 'MEDIA_ERR_DECODE', 4: 'MEDIA_ERR_SRC_NOT_SUPPORTED' }
-      console.error('音频播放错误:', codes[a.error?.code] || a.error?.code, a.error?.message || '', a.src)
-      next()
-    })
-    audio.value.addEventListener('progress', () => {
-      if (audio.value.buffered.length > 0) {
-        const end = audio.value.buffered.end(audio.value.buffered.length - 1)
-        if (audio.value.duration > 0) {
-          bufferedPercent.value = Math.min(100, (end / audio.value.duration) * 100)
-        }
-      }
-    })
+    _decks[0] = _createDeck()
+    _decks[1] = _createDeck()
+    _activeDeck = 0
+    audio.value = _decks[0]
   }
 
   // 当前播放的歌曲
@@ -274,6 +953,13 @@ export const usePlayerStore = defineStore('player', () => {
     initAudio()
     if (index < 0 || index >= queue.value.length) return
 
+    // 手动切歌/直接起播：中断进行中的过渡，避免两个 Deck 同时出声
+    _cancelTransition('track_change')
+    _plan = null
+    _planSkipUntil = 0
+    _lastUpgradeAt = 0
+    _skipNotes.clear()
+
     // 切换前上报"跳过"反馈（新曲未满 15 秒且未计有效播放）
     _reportSkipIfNeeded()
 
@@ -303,10 +989,15 @@ export const usePlayerStore = defineStore('player', () => {
         console.error('播放失败:', track.path, track.title, err)
       })
     }
+    // 智能节拍：起播即预取当前曲与下一首的分析结果（单 worker，播放前通常已完成）
+    _lastPrefetchAt = Date.now()
+    _prefetchTransitionData()
   }
 
   // 暂停
   function pause() {
+    _cancelTransition('paused')
+    _plan = null
     audio.value?.pause()
     isPlaying.value = false
   }
@@ -357,6 +1048,11 @@ export const usePlayerStore = defineStore('player', () => {
   // 调整进度
   function seek(percent) {
     if (!audio.value || !duration.value) return
+    _cancelTransition('seek')
+    _plan = null
+    _planSkipUntil = 0
+    _lastUpgradeAt = 0
+    _skipNotes.clear()
     const target = (percent / 100) * duration.value
     // 立即同步状态时间：否则 UI 会等 timeupdate（约 250ms）才更新，
     // 拖拽结束/双击回零时进度条会先闪回旧位置
@@ -407,7 +1103,7 @@ export const usePlayerStore = defineStore('player', () => {
   // 调整音量
   function setVolume(val) {
     volume.value = Math.max(0, Math.min(1, val))
-    if (audio.value) audio.value.volume = volume.value
+    for (const el of _decks) if (el) el.volume = volume.value
     if (volume.value > 0) isMuted.value = false
   }
 
@@ -416,13 +1112,12 @@ export const usePlayerStore = defineStore('player', () => {
     if (isMuted.value) {
       isMuted.value = false
       volume.value = savedVolume.value
-      if (audio.value) audio.value.volume = volume.value
     } else {
       savedVolume.value = volume.value
       isMuted.value = true
       volume.value = 0
-      if (audio.value) audio.value.volume = 0
     }
+    for (const el of _decks) if (el) el.volume = volume.value
   }
 
   // 切换桌面歌词（所有用户可用，不设会员限制）
@@ -508,6 +1203,8 @@ export const usePlayerStore = defineStore('player', () => {
   function removeFromQueue(index) {
     if (index < currentIndex.value) currentIndex.value--
     else if (index === currentIndex.value) {
+      _cancelTransition('queue_changed')
+      _plan = null
       audio.value?.pause()
     }
     queue.value.splice(index, 1)
@@ -515,6 +1212,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   // 清空队列
   function clearQueue() {
+    _cancelTransition('queue_cleared')
+    _plan = null
     audio.value?.pause()
     isPlaying.value = false
     queue.value = []
@@ -544,6 +1243,8 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     audio.value?.pause()
+    _cancelTransition('cloud_purged')
+    _plan = null
     isPlaying.value = false
     currentTime.value = 0
     _seekOffset = 0
@@ -773,10 +1474,29 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  // 过渡设置/播放模式变化后重新规划并同步分析队列
+  const _settingsForTransition = useSettingsStore()
+  watch(
+    () => [
+      _settingsForTransition.transitionMode,
+      _settingsForTransition.transitionSeconds
+    ],
+    () => {
+      _plan = null
+      _lastPrefetchAt = 0
+      _prefetchTransitionData()
+    }
+  )
+  watch(playMode, () => {
+    _plan = null
+    _lastPrefetchAt = 0
+    _prefetchTransitionData()
+  })
+
   return {
     queue, currentIndex, audio, isPlaying, currentTime, duration,
     volume, isMuted, bufferedPercent, seekPreviewPercent, playMode, showDesktopLyrics, savedTime, savedVolume,
-    songChangeDirection, audioCtx, analyserNode,
+    songChangeDirection, audioCtx, analyserNode, transitionDebug,
     currentTrack, progress, hasNext, hasPrev,
     initAudio, play, pause, resume, togglePlay,
     next, prev, seek, setVolume, toggleMute, togglePlayMode, setPlayMode, playListByMode, toggleDesktopLyrics,
