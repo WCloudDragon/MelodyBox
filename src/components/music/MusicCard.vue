@@ -40,9 +40,9 @@ const artistNames = computed(() =>
 .music-card {
   width: var(--music-card-w, 170px);
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 12px;
-  transition: background 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard);
   content-visibility: auto;
   contain-intrinsic-size: 200px;
 }
@@ -51,7 +51,7 @@ const artistNames = computed(() =>
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -71,11 +71,11 @@ const artistNames = computed(() =>
   display: flex; align-items: center; justify-content: center;
   color: #fff;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .music-card__cover:hover .cover-overlay { opacity: 1; }
-.music-card__title { font-size: 13px; font-weight: 500; margin-bottom: 2px; }
-.music-card__artist { font-size: 12px; color: var(--text-tertiary); }
+.music-card__title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin-bottom: 2px; }
+.music-card__artist { font-size: var(--fs-xs); color: var(--text-tertiary); }
 .music-card__sep { color: var(--text-tertiary); }
 .music-card__artist-link { color: var(--text-tertiary); text-decoration: none; }
 .music-card__artist-link:hover { color: var(--accent-color); text-decoration: underline; }

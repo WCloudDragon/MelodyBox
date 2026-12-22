@@ -25,13 +25,13 @@
           <p>{{ playlist.tracks.length }} 首歌曲</p>
           <!-- 操作按钮在信息列内：靠左下贴底、横向排布 -->
           <div class="playlist-actions">
-            <el-button type="primary" @click="playAll" :disabled="playlist.tracks.length === 0">
+            <el-button v-ripple type="primary" @click="playAll" :disabled="playlist.tracks.length === 0">
               播放全部
             </el-button>
             <!-- 系统歌单（我的收藏）不可重命名/删除 -->
             <template v-if="!playlistStore.isSystemPlaylist(playlist.id)">
-              <el-button @click="showRenameDialog">重命名</el-button>
-              <el-button type="danger" plain @click="handleDelete">删除歌单</el-button>
+              <el-button v-ripple @click="showRenameDialog">重命名</el-button>
+              <el-button v-ripple type="danger" plain @click="handleDelete">删除歌单</el-button>
             </template>
           </div>
         </div>
@@ -41,12 +41,12 @@
       <div v-if="multiSelectMode && selected.size > 0" class="batch-toolbar">
         <span>已选 <span class="batch-toolbar__count">{{ selected.size }}</span> 首</span>
         <span class="batch-toolbar__actions">
-          <el-button size="small" @click="batchPlay(playlist.tracks.filter(t => selected.has(t.path)))">播放选中</el-button>
-          <el-button size="small" @click="batchAddQueueNext(playlist.tracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
-          <el-button size="small" @click="batchAddQueue(playlist.tracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
-          <el-button size="small" @click="showAddPlaylistDialog(playlist.tracks.filter(t => selected.has(t.path) && !t.missing))">添加到歌单</el-button>
-          <el-button size="small" @click="selectAll(playlist.tracks)">全选</el-button>
-          <el-button size="small" @click="clearSelection">取消</el-button>
+          <el-button v-ripple size="small" @click="batchPlay(playlist.tracks.filter(t => selected.has(t.path)))">播放选中</el-button>
+          <el-button v-ripple size="small" @click="batchAddQueueNext(playlist.tracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
+          <el-button v-ripple size="small" @click="batchAddQueue(playlist.tracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
+          <el-button v-ripple size="small" @click="showAddPlaylistDialog(playlist.tracks.filter(t => selected.has(t.path) && !t.missing))">添加到歌单</el-button>
+          <el-button v-ripple size="small" @click="selectAll(playlist.tracks)">全选</el-button>
+          <el-button v-ripple size="small" @click="clearSelection">取消</el-button>
         </span>
       </div>
 
@@ -88,7 +88,7 @@
               </span>
               <span class="col-time">{{ formatDuration(track.duration) }}</span>
               <span class="col-action">
-                <el-checkbox v-if="multiSelectMode" :model-value="isSelected(track)" @change="toggleSelect(track)" />
+                <AppCheckbox v-if="multiSelectMode" :model-value="isSelected(track)" @update:model-value="toggleSelect(track)" />
               </span>
             </div>
         </div>
@@ -132,6 +132,7 @@ import { formatDuration, qualityClass } from '@/utils/format'
 import { useModal } from '@/composables/useModal'
 import { ElMessage } from '@/utils/toast'
 import LazyCover from '@/components/LazyCover.vue'
+import AppCheckbox from '@/components/AppCheckbox.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import ListPageHeader from '@/components/music/ListPageHeader.vue'
 
@@ -270,7 +271,7 @@ function batchAddQueueNext(tracks) {
   margin-bottom: 32px;
 }
 .playlist-cover {
-  width: 200px; height: 200px; border-radius: 12px;
+  width: 200px; height: 200px; border-radius: var(--radius-lg);
   overflow: hidden; flex-shrink: 0;
   box-shadow: 0 8px 32px rgba(0,0,0,0.3);
 }
@@ -283,7 +284,7 @@ function batchAddQueueNext(tracks) {
   color: var(--text-tertiary);
 }
 .playlist-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.playlist-info p { color: var(--text-tertiary); margin: 0 0 2px; font-size: 14px; }
+.playlist-info p { color: var(--text-tertiary); margin: 0 0 2px; font-size: var(--fs-sm); }
 /* 操作按钮：靠左下、横向排布 */
 .playlist-actions { margin-top: auto; display: flex; gap: 8px; flex-shrink: 0; }
 
@@ -297,8 +298,8 @@ function batchAddQueueNext(tracks) {
   grid-template-columns: 40px 1fr 1fr 52px 60px 40px;
   align-items: center;
   /* 内容落在 --page-pad-x 基准线；hover 背景天然从基准线左一个 pad 处开始 */
-  padding: 0 var(--page-pad-x, 12px); border-radius: 6px;
-  height: 64px; transition: background 0.15s; cursor: default;
+  padding: 0 var(--page-pad-x, 12px); border-radius: var(--radius-sm);
+  height: 64px; transition: background var(--dur-fast) var(--ease-standard); cursor: default;
   content-visibility: auto;
   contain-intrinsic-size: 64px;
   contain: layout style paint;
@@ -328,8 +329,8 @@ function batchAddQueueNext(tracks) {
 
 .missing-tag {
   flex-shrink: 0;
-  font-size: 10px; line-height: 1;
-  padding: 3px 6px; border-radius: 4px;
+  font-size: var(--fs-xs); line-height: 1;
+  padding: 3px 6px; border-radius: var(--radius-xs);
   border: 1px dashed var(--border-color);
   color: var(--text-tertiary);
   background: var(--bg-tertiary);
@@ -337,34 +338,34 @@ function batchAddQueueNext(tracks) {
 }
 
 .col-index { width: 40px; text-align: center; position: relative; }
-.col-index .index-num { font-size: 13px; color: var(--text-tertiary); transition: opacity 0.12s; }
+.col-index .index-num { font-size: var(--fs-sm); color: var(--text-tertiary); transition: opacity var(--dur-fast) var(--ease-standard); }
 .col-index .play-icon {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   cursor: pointer; color: var(--accent-color);
-  opacity: 0; pointer-events: none; transition: opacity 0.12s;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .track-row:hover .col-index .index-num, .track-row--ctx-active .col-index .index-num { opacity: 0; }
 .track-row:hover .col-index .play-icon, .track-row--ctx-active .col-index .play-icon { opacity: 1; pointer-events: auto; }
 
-.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 15px; overflow: hidden; }
+.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); overflow: hidden; }
 .col-title__text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.col-title__name { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__name { font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-title__artist-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-title__artist { font-size: 12px; line-height: 1.3; }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
-.row-cover { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.col-title__artist { font-size: var(--fs-xs); line-height: 1.3; }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
+.row-cover { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
 .row-cover--empty {
   background: var(--bg-tertiary); display: flex;
   align-items: center; justify-content: center; color: var(--text-tertiary);
 }
-.col-album { font-size: 14px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-album { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link { color: var(--text-secondary); text-decoration: none; }
 .link:hover { color: var(--accent-color); text-decoration: underline; }
 .col-quality { width: 52px; display: flex; align-items: center; justify-content: flex-end; }
-.col-time { width: 60px; text-align: right; font-size: 13px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.col-time { width: 60px; text-align: right; font-size: var(--fs-sm); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .col-action { width: 40px; text-align: center; }
 
 .empty-state { text-align: center; padding: 80px 0; color: var(--text-tertiary); flex-shrink: 0; }
-.empty-state p { font-size: 15px; margin: 12px 0; }
-.hint { font-size: 13px !important; color: var(--text-tertiary); }
+.empty-state p { font-size: var(--fs-md); margin: 12px 0; }
+.hint { font-size: var(--fs-sm); color: var(--text-tertiary); }
 </style>

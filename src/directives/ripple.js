@@ -23,7 +23,7 @@ function createRipple(e, el, opts = {}) {
     background: ${color};
     pointer-events: none;
     transform: scale(0);
-    transition: transform 500ms ease-out, opacity 500ms ease-out;
+    transition: transform 0.5s ease-out, opacity 0.5s ease-out;
     opacity: 1;
   `
   el.appendChild(ripple)

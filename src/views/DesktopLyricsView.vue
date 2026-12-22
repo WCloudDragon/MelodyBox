@@ -412,7 +412,7 @@ function scrollToLine(index, animate = true) {
       }
     } else {
       // 小跨度：CSS transition
-      scrollRef.value.style.transition = 'transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0)'
+      scrollRef.value.style.transition = 'transform var(--dur-page) var(--ease-standard)'
       scrollRef.value.style.transform = `translate3d(0, ${-targetScroll}px, 0)`
       currentScrollY = -targetScroll
       setTimeout(() => {
@@ -440,7 +440,7 @@ function scrollToHintTop(animate = true, ratio = 0.5, retried = false) {
     const target = el.offsetTop - HINT_TOP_MARGIN
     currentScrollTarget = target
     scrollRef.value.style.transition = animate
-      ? 'transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0)'
+      ? 'transform var(--dur-page) var(--ease-standard)'
       : 'none'
     scrollRef.value.style.transform = `translate3d(0, ${-target}px, 0)`
     currentScrollY = -target
@@ -1135,9 +1135,9 @@ html, body {
   flex-direction: column;
   padding: 16px 24px;
   background: transparent;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  transition: background 0.25s ease;
+  transition: background var(--dur-normal) var(--ease-standard);
   -webkit-app-region: drag;
   user-select: none;
 }
@@ -1164,7 +1164,7 @@ html, body {
 
 .dl-empty {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: rgba(255, 255, 255, 0.3);
   letter-spacing: 2px;
 }
@@ -1185,17 +1185,16 @@ html, body {
   gap: 0;
   align-items: center;
   will-change: transform, opacity;
-  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-page) var(--ease-standard), opacity var(--dur-page) var(--ease-standard);
 }
 
 .dl-line__original {
   margin: 0;
   font-size: var(--dl-base-original, 24px);
   line-height: var(--dl-lh-original, 38px);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: rgba(255, 255, 255, 0.35);
-  transition: color 0.45s ease, font-size 0.45s ease, opacity 0.45s ease;
+  transition: color var(--dur-slow) var(--ease-standard), font-size var(--dur-slow) var(--ease-standard), opacity var(--dur-slow) var(--ease-standard);
   text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.3),
      1px -1px 0 rgba(0, 0, 0, 0.3),
@@ -1216,9 +1215,9 @@ html, body {
   margin: 0;
   font-size: var(--dl-base-trans, 14px);
   line-height: var(--dl-lh-trans, 20px);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: rgba(255, 255, 255, 0.22);
-  transition: color 0.45s ease, font-size 0.45s ease, opacity 0.45s ease;
+  transition: color var(--dur-slow) var(--ease-standard), font-size var(--dur-slow) var(--ease-standard), opacity var(--dur-slow) var(--ease-standard);
   text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.2),
      1px -1px 0 rgba(0, 0, 0, 0.2),
@@ -1235,7 +1234,7 @@ html, body {
   min-height: calc(var(--dl-base-original, 24px) * 0.7);
   font-size: calc(var(--dl-base-original, 24px) * 0.58);
   line-height: calc(var(--dl-base-original, 24px) * 0.7);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   color: rgba(255, 255, 255, 0.55);
   text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.25),
@@ -1246,7 +1245,7 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: opacity 0.35s ease;
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 
 /* 背景人声：次级小字，按自身时间段淡入淡出 */
@@ -1254,7 +1253,7 @@ html, body {
   margin: 0;
   font-size: calc(var(--dl-base-trans, 14px) * 0.95);
   line-height: var(--dl-lh-trans, 20px);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: rgba(255, 255, 255, 0.5);
   text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.25),
@@ -1267,7 +1266,7 @@ html, body {
   white-space: nowrap;
 }
 .dl-bg-enter-active, .dl-bg-leave-active {
-  transition: opacity 0.22s ease, max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-fast) var(--ease-standard), max-height var(--dur-normal) var(--ease-standard);
   overflow: hidden;
 }
 .dl-bg-enter-from, .dl-bg-leave-to { opacity: 0; max-height: 0; }
@@ -1371,12 +1370,12 @@ html, body {
   font-size: calc(var(--dl-base-original, 24px) * 0.6);
   color: rgba(255, 255, 255, 0.6);
   user-select: none;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 .dl-hint-dot {
   display: inline-block;
   transform-origin: center;
-  transition: transform 0.25s ease, opacity 0.25s ease;
+  transition: transform var(--dur-normal) var(--ease-standard), opacity var(--dur-normal) var(--ease-standard);
 }
 .dl-hint-dot--fade {
   opacity: 0;
@@ -1399,10 +1398,10 @@ html, body {
   padding: 4px 6px;
   background: rgba(15, 15, 20, 0.62);
   backdrop-filter: blur(8px);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
   z-index: 100;
   -webkit-app-region: no-drag;
 }
@@ -1415,11 +1414,11 @@ html, body {
   border: none;
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1;
   min-width: 30px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .dl-btn:hover { background: rgba(255, 255, 255, 0.22); }

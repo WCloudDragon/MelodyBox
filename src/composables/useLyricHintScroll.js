@@ -41,7 +41,7 @@ export function useLyricHintScroll({
       commitContainerScroll(-targetScroll, 'none')
       return
     }
-    commitContainerScroll(-targetScroll, 'transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0)')
+    commitContainerScroll(-targetScroll, 'transform var(--dur-page) var(--ease-standard)')
     setTimeout(() => { if (scrollRef.value) scrollRef.value.style.transition = '' }, 550)
   }
 

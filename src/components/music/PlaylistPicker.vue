@@ -80,8 +80,8 @@ function toggle(id, on) {
   align-items: center;
   gap: 10px;
   padding: 7px 8px;
-  border-radius: 8px;
-  transition: background 0.15s;
+  border-radius: var(--radius-md);
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .pl-picker__wrap .pl-picker__row:hover {
   background: var(--hover-bg);
@@ -94,7 +94,7 @@ function toggle(id, on) {
 .pl-picker__cover {
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   flex-shrink: 0;
   display: block;
@@ -115,7 +115,7 @@ function toggle(id, on) {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 .pl-picker__name-text {
@@ -132,17 +132,17 @@ function toggle(id, on) {
   flex-shrink: 0;
 }
 .pl-picker__count {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
 
 .pl-picker__tag {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1;
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   white-space: nowrap;
 }
 .pl-picker__tag--full {

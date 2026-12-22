@@ -174,7 +174,7 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   height: 100vh;
   background: #1a1a2e;
   color: #e2e8f0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   padding: 10px 14px;
   overflow-y: auto;
   user-select: none;
@@ -188,14 +188,14 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   border-bottom: 1px solid #2d2d4a;
 }
 .rd-title {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   flex: 1;
 }
 .rd-fps {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: #4ade80;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   min-width: 40px;
   text-align: right;
 }
@@ -203,7 +203,7 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   background: none;
   border: none;
   color: #94a3b8;
-  font-size: 18px;
+  font-size: var(--fs-lg);
   cursor: pointer;
   padding: 0 4px;
   line-height: 1;
@@ -218,7 +218,7 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   margin-bottom: 16px;
 }
 .rd-section__title {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: #64748b;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -231,8 +231,8 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   margin-bottom: 6px;
 }
 .rd-bar-label {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
   width: 30px;
 }
 .rd-bar-val {
@@ -245,12 +245,12 @@ html, body { margin: 0; padding: 0; overflow: hidden; }
   flex: 1;
   height: 8px;
   background: #2d2d4a;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 .rd-bar__fill {
   height: 100%;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   transition: width 80ms linear;
 }
 .rd-kv {

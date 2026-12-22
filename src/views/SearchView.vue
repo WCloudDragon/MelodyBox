@@ -1,14 +1,14 @@
 <template>
   <div class="search-view">
     <ListPageHeader :title="`搜索「${q}」`" :show-play-mode="false" show-back back-fallback="/">
-      <el-button v-if="playableTracks.length" @click="playAllResults">
+      <el-button v-ripple v-if="playableTracks.length" @click="playAllResults">
         <el-icon><VideoPlay /></el-icon>
       </el-button>
     </ListPageHeader>
 
     <!-- 类别 tab（类网易云：全部 + 有结果的类别；关键词变化时归位到"全部"） -->
     <div v-if="q && tabs.length > 1" class="search-tabs">
-      <button
+      <button v-ripple
         v-for="t in tabs"
         :key="t.key"
         class="search-tab"
@@ -36,7 +36,7 @@
       <template v-else>
         <section v-for="sec in visibleSections" :key="sec.key" class="search-section">
           <!-- 综合模式：组标题可点（进单类看全部，带箭头）；单类模式：纯标题 -->
-          <button
+          <button v-ripple
             v-if="activeTab === 'all'"
             class="search-section__title search-section__title--link"
             @click="switchTab(sec.key)"
@@ -347,23 +347,23 @@ function fmtRel(raw) {
   position: relative;
   padding: 6px 12px;
   border: none; background: none;
-  font-size: 14px; color: var(--text-secondary);
-  cursor: pointer; border-radius: 6px;
-  transition: color 0.15s, background 0.15s;
+  font-size: var(--fs-sm); color: var(--text-secondary);
+  cursor: pointer; border-radius: var(--radius-sm);
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .search-tab:hover { color: var(--text-primary); background: var(--hover-bg); }
-.search-tab.active { color: var(--accent-color); font-weight: 600; }
+.search-tab.active { color: var(--accent-color); font-weight: var(--fw-semibold); }
 .search-tab.active::after {
   content: '';
   position: absolute; left: 50%; bottom: 0;
   transform: translateX(-50%);
-  width: 18px; height: 3px; border-radius: 2px;
+  width: 18px; height: 3px; border-radius: var(--radius-full);
   background: var(--accent-color);
 }
 /* tab 数量徽标（与艺术家详情页完全同款：纯文字次级色，active 跟随强调色） */
 .search-tab__count {
   margin-left: 4px;
-  font-size: 12px; font-weight: 400;
+  font-size: var(--fs-xs); font-weight: var(--fw-regular);
   color: var(--text-tertiary);
 }
 .search-tab.active .search-tab__count { color: var(--accent-color); }
@@ -383,28 +383,28 @@ function fmtRel(raw) {
 
 /* 空态 */
 .search-empty { text-align: center; padding: 96px 32px; color: var(--text-tertiary); }
-.search-empty p { margin: 16px 0 0; font-size: 15px; color: var(--text-secondary); }
-.search-empty__hint { font-size: 13px !important; color: var(--text-tertiary) !important; }
+.search-empty p { margin: 16px 0 0; font-size: var(--fs-md); color: var(--text-secondary); }
+.search-empty__hint { font-size: var(--fs-sm); color: var(--text-tertiary) !important; }
 
 /* 分组 */
 .search-section { margin-top: 20px; }
 .search-section__title {
   display: flex; align-items: baseline; gap: 8px;
-  font-size: 15px; font-weight: 600; color: var(--text-primary);
+  font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-primary);
   padding: 0 12px; margin-bottom: 8px;
 }
-.search-section__count { font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
+.search-section__count { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-tertiary); }
 /* 综合模式的可点组标题：hover 提亮 + 箭头右移示意进入单类 */
 .search-section__title--link {
   width: calc(100% - 24px);
   border: none; background: none; text-align: left;
   cursor: pointer;
-  transition: color 0.15s;
+  transition: color var(--dur-fast) var(--ease-standard);
 }
 .search-section__arrow {
   align-self: center;
   color: var(--text-tertiary);
-  transition: transform 0.15s, color 0.15s;
+  transition: transform var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .search-section__title--link:hover { color: var(--accent-color); }
 .search-section__title--link:hover .search-section__arrow {
@@ -417,8 +417,8 @@ function fmtRel(raw) {
   display: grid;
   align-items: center;
   height: 64px;
-  padding: 0 var(--page-pad-x, 12px); border-radius: 6px;
-  transition: background 0.15s; cursor: default;
+  padding: 0 var(--page-pad-x, 12px); border-radius: var(--radius-sm);
+  transition: background var(--dur-fast) var(--ease-standard); cursor: default;
   content-visibility: auto;
   contain-intrinsic-size: 64px;
 }
@@ -433,27 +433,27 @@ function fmtRel(raw) {
 .track-row.playing .col-index .index-num { color: var(--accent-color); }
 
 .col-index { text-align: center; position: relative; }
-.col-index .index-num { font-size: 13px; color: var(--text-tertiary); transition: opacity 0.12s; }
+.col-index .index-num { font-size: var(--fs-sm); color: var(--text-tertiary); transition: opacity var(--dur-fast) var(--ease-standard); }
 .col-index .play-icon {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   cursor: pointer; color: var(--accent-color);
-  opacity: 0; pointer-events: none; transition: opacity 0.12s;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .track-row:hover .col-index .index-num, .track-row--ctx-active .col-index .index-num { opacity: 0; }
 .track-row:hover .col-index .play-icon, .track-row--ctx-active .col-index .play-icon { opacity: 1; pointer-events: auto; }
 
-.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 15px; overflow: hidden; }
+.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); overflow: hidden; }
 .col-title__text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.col-title__name { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__name { font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-title__artist-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-title__artist { font-size: 12px; line-height: 1.3; }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
-.row-cover { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.col-title__artist { font-size: var(--fs-xs); line-height: 1.3; }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
+.row-cover { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
 .row-cover--empty { background: var(--bg-tertiary); display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
-.col-album { font-size: 14px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-album { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-quality { width: 52px; display: flex; align-items: center; justify-content: flex-end; }
-.col-time { width: 60px; text-align: right; font-size: 13px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
-.col-time-text { width: 112px; font-size: 13px; color: var(--text-tertiary); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.col-time { width: 60px; text-align: right; font-size: var(--fs-sm); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.col-time-text { width: 112px; font-size: var(--fs-sm); color: var(--text-tertiary); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .col-action { width: 40px; text-align: center; }
 .link { color: var(--text-secondary); text-decoration: none; }
 .link:hover { color: var(--accent-color); text-decoration: underline; }
@@ -463,23 +463,23 @@ function fmtRel(raw) {
 .entity-card {
   flex: 1 1 150px; max-width: 190px; min-width: 140px;
   display: flex; flex-direction: column; align-items: center;
-  padding: 14px 12px; border-radius: 10px;
+  padding: 14px 12px; border-radius: var(--radius-card);
   text-align: center; text-decoration: none; cursor: pointer;
-  transition: background 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .entity-card:hover { background: var(--hover-bg); }
 .entity-card__cover {
-  width: 110px; height: 110px; border-radius: 8px; overflow: hidden;
+  width: 110px; height: 110px; border-radius: var(--radius-md); overflow: hidden;
   background: var(--bg-tertiary); display: flex; align-items: center; justify-content: center;
   color: var(--text-tertiary); margin-bottom: 10px;
 }
 .entity-card__cover :deep(img) { width: 100%; height: 100%; object-fit: cover; }
 .entity-card__name {
-  font-size: 14px; color: var(--text-primary); line-height: 1.35;
+  font-size: var(--fs-sm); color: var(--text-primary); line-height: 1.35;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .entity-card__sub {
-  font-size: 12px; color: var(--text-secondary); line-height: 1.35; margin-top: 2px;
+  font-size: var(--fs-xs); color: var(--text-secondary); line-height: 1.35; margin-top: 2px;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
@@ -487,6 +487,6 @@ function fmtRel(raw) {
 .search-view :deep(mark) {
   background: transparent;
   color: var(--accent-color);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 </style>

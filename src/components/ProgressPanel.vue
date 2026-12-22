@@ -83,26 +83,26 @@ function itemClass(item) {
   max-width: 320px;
   width: 300px;
   /* 与 QueuePanel 一致的位移动画曲线 */
-  transition: right 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: right var(--dur-slower) var(--ease-standard);
 }
 
 .progress-item {
   position: relative;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 12px 14px;
   pointer-events: auto;
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  transition: border-color var(--dur-normal) var(--ease-standard), box-shadow var(--dur-normal) var(--ease-standard);
 }
 
 .progress-item.is-done    { border-color: rgba(34,197,94,0.3); }
 .progress-item.is-error   { border-color: rgba(239,68,68,0.3); }
 .progress-item.is-success { border-color: rgba(34,197,94,0.3); }
 .progress-item.is-warning { border-color: rgba(251,191,36,0.3); }
-.progress-item.is-info    { border-color: var(--accent-color-30); }
+.progress-item.is-info    { border-color: var(--accent-border); }
 
 .progress-item__header {
   display: flex;
@@ -122,8 +122,8 @@ function itemClass(item) {
 .icon--info    { color: var(--accent-color); }
 
 .progress-item__title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   flex: 1;
   white-space: nowrap;
@@ -131,7 +131,7 @@ function itemClass(item) {
   text-overflow: ellipsis;
 }
 .progress-item__count {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
@@ -139,20 +139,20 @@ function itemClass(item) {
 .progress-item__bar {
   height: 4px;
   background: var(--hover-bg-strong);
-  border-radius: 2px;
+  border-radius: var(--radius-full);
   overflow: hidden;
   margin: 6px 0 4px;
 }
 .progress-item__fill {
   height: 100%;
   background: var(--accent-color);
-  border-radius: 2px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-full);
+  transition: width 0.3s var(--ease-standard);
 }
 .is-error .progress-item__fill { background: #ef4444; }
 
 .progress-item__path {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -167,14 +167,13 @@ function itemClass(item) {
   border: 2px solid var(--hover-bg-strong);
   border-top-color: var(--accent-color);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: rotating 1s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ===== 入场 / 退场动画 ===== */
 /* 与 QueuePanel 使用相同的曲线：0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0) */
 .progress-enter-active {
-  transition: all 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slower) var(--ease-standard), transform var(--dur-slower) var(--ease-standard);
 }
 .progress-leave-active {
   /* 离场卡片必须脱离文档流：否则它仍占据栈内一行高度，
@@ -183,7 +182,7 @@ function itemClass(item) {
   bottom: 0;
   width: 100%;
   z-index: 0 !important;
-  transition: all 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slower) var(--ease-standard), transform var(--dur-slower) var(--ease-standard);
 }
 .progress-enter-from {
   opacity: 0;
@@ -194,6 +193,6 @@ function itemClass(item) {
   transform: translateX(40px) scale(0.95);
 }
 .progress-move {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard);
 }
 </style>

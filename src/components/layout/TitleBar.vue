@@ -122,15 +122,15 @@ function onClose() { window.electronAPI?.close() }
 .title-bar__icon {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08);
   flex-shrink: 0;
   display: block;
   user-select: none;
 }
 .title-bar__name {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
   letter-spacing: 0.3px;
 }
@@ -143,7 +143,7 @@ function onClose() { window.electronAPI?.close() }
   z-index: 1001;
   -webkit-app-region: no-drag;
   user-select: none;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--dur-slow) var(--ease-standard);
 }
 /* 沉浸态（全屏播放页鼠标静止 5 秒）：窗控淡出，鼠标移动即恢复。
    class 直接绑定在 Teleport 后的窗控元素上（不再经过 .title-bar 后代选择器） */
@@ -161,7 +161,7 @@ function onClose() { window.electronAPI?.close() }
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s, color 0.5s ease;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .title-btn:hover { background: var(--hover-bg-strong); color: var(--text-primary); }
 .title-btn--close:hover { background: #e81123; color: #fff; }
@@ -169,7 +169,7 @@ function onClose() { window.electronAPI?.close() }
 /* 全屏歌词页打开时：按钮颜色与 np-close-btn 统一为白 */
 .title-bar__controls--lyrics .title-btn {
   color: rgba(255,255,255,0.7);
-  transition: background 0.15s, color 0.5s ease;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .title-bar__controls--lyrics .title-btn:hover {
   background: rgba(255,255,255,0.15);

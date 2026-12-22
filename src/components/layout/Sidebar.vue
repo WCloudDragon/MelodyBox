@@ -65,7 +65,7 @@
       <div class="sidebar__label">
         <span>歌单</span>
         <span class="sidebar__label-actions">
-          <el-button
+          <el-button v-ripple
             v-if="playlistStore.sortMode === 'custom'"
             :icon="Rank"
             size="small"
@@ -75,8 +75,8 @@
             :title="reorderActive ? '完成排序' : '进入排序模式'"
             @click="toggleReorder"
           />
-          <el-button :icon="Sort" size="small" text circle title="歌单排序" @click="openSortMenu" />
-          <el-button :icon="Plus" size="small" text circle @click="handleCreatePlaylist" />
+          <el-button v-ripple :icon="Sort" size="small" text circle title="歌单排序" @click="openSortMenu" />
+          <el-button v-ripple :icon="Plus" size="small" text circle @click="handleCreatePlaylist" />
         </span>
       </div>
       <div v-if="playlistStore.playlists.length > 0" ref="plListEl" class="playlist-items">
@@ -334,18 +334,18 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   background: var(--bg-secondary);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-color);
   /* 纵向滚动：中部主导航/歌单可滚，头部与底部按钮组通过 sticky 固定在两端 */
   overflow-x: hidden;
   overflow-y: auto;
   z-index: 90;
-  transition: width 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: width var(--dur-page) var(--ease-standard);
 }
 .sidebar::-webkit-scrollbar { width: 4px; }
 .sidebar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
+  border-radius: 3px;
 }
 .sidebar.collapsed {
   width: 64px;
@@ -369,7 +369,7 @@ onBeforeUnmount(() => {
   border-color: var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
   transform: translateX(calc(-100% - 18px));
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-page) var(--ease-standard);
 }
 .sidebar.hidden.revealed {
   transform: translateX(0);
@@ -392,11 +392,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .sidebar-toggle:hover {
   background: var(--hover-bg-strong);
@@ -411,9 +411,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
-  letter-spacing: 1.5px;
+  letter-spacing: 1px;
   color: var(--text-tertiary);
 }
 .sidebar__label-actions {
@@ -431,7 +431,7 @@ onBeforeUnmount(() => {
   width: 18px;
   height: 28px;
   margin-right: -4px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text-tertiary);
   cursor: grab;
   flex-shrink: 0;
@@ -447,11 +447,11 @@ onBeforeUnmount(() => {
   height: 40px;
   padding: 0 12px;
   box-sizing: border-box;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
   text-decoration: none;
-  font-size: 14px;
-  transition: background 0.2s, color 0.2s;
+  font-size: var(--fs-sm);
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   cursor: pointer;
   margin-bottom: 2px;
 }
@@ -459,12 +459,12 @@ onBeforeUnmount(() => {
 .nav-item.active { background: var(--accent-bg); color: var(--accent-color); }
 .nav-item .count {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
 .nav-item__cover {
   width: 1em; height: 1em;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
 }
 .empty-hint {
   padding: 12px 8px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   text-align: center;
 }
@@ -508,13 +508,13 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   box-sizing: border-box;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
-  transition: background 0.2s, color 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   margin-bottom: 2px;
 }
 .theme-switch:hover {

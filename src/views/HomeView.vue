@@ -13,7 +13,7 @@
         </div>
         <h2>您的音乐库为空</h2>
         <p>导入本地音乐文件，开始享受沉浸式音乐体验</p>
-        <el-button type="primary" size="large" @click="handleImport" :loading="libraryStore.isLoading">
+        <el-button v-ripple type="primary" size="large" @click="handleImport" :loading="libraryStore.isLoading">
           导入本地音乐
         </el-button>
       </div>
@@ -27,14 +27,14 @@
         <div v-if="(aiStore.embeddingStatus.pending > 0 || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.image_processing || aiStore.embeddingStatus.generating || generatingEmbeddings) && libraryStore.tracks.length > 0" class="embedding-banner">
           <div v-if="aiStore.embeddingStatus.st_available === false" class="embedding-banner__content">
             <span>需要安装 onnxruntime/tokenizers 以启用 AI 推荐</span>
-            <el-button type="primary" size="small" @click="copyInstallCmd">
+            <el-button v-ripple type="primary" size="small" @click="copyInstallCmd">
               复制安装命令
             </el-button>
           </div>
           <div v-else-if="aiStore.downloadProgress.status === 'restarting'" class="embedding-banner__content" style="flex-direction: column; align-items: stretch; gap: 10px;">
             <span style="font-weight: 600; color: var(--accent-color);">正在重启以启用 GPU 加速...</span>
             <div class="progress-bar-wrap"><div class="progress-bar progress-bar--indeterminate"></div></div>
-            <span style="font-size: 12px; color: var(--text-secondary);">应用重启后将自动使用 GPU 继续生成向量</span>
+            <span style="font-size: var(--fs-xs); color: var(--text-secondary);">应用重启后将自动使用 GPU 继续生成向量</span>
           </div>
           <div v-else-if="generatingEmbeddings || aiStore.embeddingStatus.text_processing || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.image_processing || aiStore.embeddingStatus.generating" class="embedding-banner__content" style="flex-direction: column; align-items: stretch; gap: 8px;">
             <!-- 文本分析进度条 -->
@@ -42,38 +42,38 @@
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-weight: 600; min-width: 56px;">文本语义</span>
                 <div class="progress-bar-wrap" style="flex: 1;"><div class="progress-bar progress-bar--active" :style="{ width: e5DisplayPct + '%' }"></div></div>
-                <span style="font-size: 12px; color: var(--text-secondary); min-width: 80px; text-align: right;">{{ e5DisplayCount }}</span>
+                <span style="font-size: var(--fs-xs); color: var(--text-secondary); min-width: 80px; text-align: right;">{{ e5DisplayCount }}</span>
               </div>
-              <span style="font-size: 11px; color: var(--text-tertiary); padding-left: 64px;">{{ e5DisplayText }}</span>
+              <span style="font-size: var(--fs-xs); color: var(--text-tertiary); padding-left: 64px;">{{ e5DisplayText }}</span>
             </div>
             <!-- 音频分析进度条 -->
             <div style="display: flex; flex-direction: column; gap: 3px;">
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-weight: 600; min-width: 56px;">音频特征</span>
                 <div class="progress-bar-wrap" style="flex: 1;"><div class="progress-bar progress-bar--active progress-bar--audio" :style="{ width: mertDisplayPct + '%' }"></div></div>
-                <span style="font-size: 12px; color: var(--text-secondary); min-width: 80px; text-align: right;">{{ mertDisplayCount }}</span>
+                <span style="font-size: var(--fs-xs); color: var(--text-secondary); min-width: 80px; text-align: right;">{{ mertDisplayCount }}</span>
               </div>
-              <span style="font-size: 11px; color: var(--text-tertiary); padding-left: 64px;">{{ mertDisplayText }}</span>
+              <span style="font-size: var(--fs-xs); color: var(--text-tertiary); padding-left: 64px;">{{ mertDisplayText }}</span>
             </div>
             <!-- 封面特征进度条 -->
             <div style="display: flex; flex-direction: column; gap: 3px;">
               <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-weight: 600; min-width: 56px;">封面特征</span>
                 <div class="progress-bar-wrap" style="flex: 1;"><div class="progress-bar progress-bar--active progress-bar--image" :style="{ width: imageDisplayPct + '%' }"></div></div>
-                <span style="font-size: 12px; color: var(--text-secondary); min-width: 80px; text-align: right;">{{ imageDisplayCount }}</span>
+                <span style="font-size: var(--fs-xs); color: var(--text-secondary); min-width: 80px; text-align: right;">{{ imageDisplayCount }}</span>
               </div>
-              <span style="font-size: 11px; color: var(--text-tertiary); padding-left: 64px;">{{ imageDisplayText }}</span>
+              <span style="font-size: var(--fs-xs); color: var(--text-tertiary); padding-left: 64px;">{{ imageDisplayText }}</span>
             </div>
           </div>
           <div v-else class="embedding-banner__content">
             <span>AI 推荐需要先生成歌曲文本语义、音频特征与封面特征向量（每首约 4KB）</span>
-            <el-button type="primary" size="small" @click="handleGenerateEmbeddings" :loading="false">一键生成向量</el-button>
+            <el-button v-ripple type="primary" size="small" @click="handleGenerateEmbeddings" :loading="false">一键生成向量</el-button>
           </div>
         </div>
 
         <!-- 推荐入口卡片网格（加载中显示骨架屏；无向量或正在生成时整块隐藏） -->
         <div class="rec-entries-wrap" v-if="showRecCards">
-          <button
+          <button v-ripple
             v-if="!recPreviewsLoading && recPage > 0"
             class="rec-entries__arrow rec-entries__arrow--left"
             @click="recPage--"
@@ -219,7 +219,7 @@
               </div>
             </div>
           </div>
-          <button
+          <button v-ripple
             v-if="!recPreviewsLoading && recPage < recMaxPage"
             class="rec-entries__arrow rec-entries__arrow--right"
             @click="recPage++"
@@ -262,7 +262,7 @@
       <section class="section">
         <div class="section__header">
           <h3>音乐库</h3>
-          <el-button text type="primary" @click="$router.push('/library')">查看全部</el-button>
+          <el-button v-ripple text type="primary" @click="$router.push('/library')">查看全部</el-button>
         </div>
         <div class="tracks-grid">
           <MusicCard
@@ -703,7 +703,7 @@ const recTrackStyle = computed(() => {
   const offset = recPage.value * per * (cardW + REC_GAP)
   return {
     transform: `translateX(-${offset}px)`,
-    transition: 'transform 0.35s ease',
+    transition: 'transform var(--dur-normal) var(--ease-standard)',
     '--rec-card-w': `${cardW}px`
   }
 })
@@ -976,17 +976,17 @@ onActivated(async () => {
 <style scoped>
 .home-view { padding-bottom: 120px; }
 .home-view__header { margin-bottom: 32px; padding-left: var(--page-pad-x, 12px); }
-.home-view__header h1 { font-size: 28px; font-weight: 700; margin: 0 0 4px; }
-.subtitle { font-size: 14px; color: var(--text-tertiary); margin: 0; }
+.home-view__header h1 { font-size: var(--fs-title); font-weight: var(--fw-bold); margin: 0 0 4px; }
+.subtitle { font-size: var(--fs-sm); color: var(--text-tertiary); margin: 0; }
 
 .welcome-card {
   text-align: center; padding: 64px 32px;
-  background: var(--bg-secondary); border-radius: 16px;
+  background: var(--bg-secondary); border-radius: var(--radius-card);
   border: 1px dashed var(--border-color);
 }
 .welcome-card__icon { color: var(--text-tertiary); margin-bottom: 16px; }
 .welcome-card h2 { font-size: 20px; margin-bottom: 8px; }
-.welcome-card p { color: var(--text-tertiary); margin-bottom: 24px; font-size: 14px; }
+.welcome-card p { color: var(--text-tertiary); margin-bottom: 24px; font-size: var(--fs-sm); }
 
 
 
@@ -996,18 +996,18 @@ onActivated(async () => {
   padding-left: var(--page-pad-x, 12px);
   margin-bottom: 16px;
 }
-.section__header h3 { font-size: 18px; font-weight: 600; margin: 0; }
+.section__header h3 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); margin: 0; }
 
 .tracks-grid { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* 专辑卡片 */
 .album-card {
-  width: var(--home-card-w, 170px); cursor: pointer; border-radius: 10px;
-  padding: 12px; transition: background 0.2s;
+  width: var(--home-card-w, 170px); cursor: pointer; border-radius: var(--radius-card);
+  padding: 12px; transition: background var(--dur-fast) var(--ease-standard);
 }
 .album-card:hover { background: var(--hover-bg); }
 .album-card__cover {
-  width: 100%; aspect-ratio: 1; border-radius: 8px;
+  width: 100%; aspect-ratio: 1; border-radius: var(--radius-md);
   overflow: hidden; margin-bottom: 10px;
 }
 .album-card__cover img { width: 100%; height: 100%; object-fit: cover; }
@@ -1016,33 +1016,33 @@ onActivated(async () => {
   display: flex; align-items: center; justify-content: center;
   color: var(--text-tertiary);
 }
-.album-card__name { font-size: 13px; font-weight: 500; margin-bottom: 2px; }
-.album-card__artist { font-size: 12px; color: var(--text-tertiary); }
+.album-card__name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin-bottom: 2px; }
+.album-card__artist { font-size: var(--fs-xs); color: var(--text-tertiary); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* AI 推荐 */
 .section__icon { margin-right: 4px; }
 
 .embedding-banner {
-  background: linear-gradient(135deg, var(--accent-color-10), var(--bg-secondary));
-  border: 1px solid var(--accent-color-30);
-  border-radius: 12px; padding: 16px 20px; margin-bottom: 16px;
+  background: linear-gradient(135deg, var(--accent-bg), var(--bg-secondary));
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-card); padding: 16px 20px; margin-bottom: 16px;
 }
 .embedding-banner__content {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  font-size: 13px; color: var(--text-secondary);
+  font-size: var(--fs-sm); color: var(--text-secondary);
 }
 
 .progress-bar-wrap {
-  height: 6px; background: var(--bg-primary); border-radius: 3px; overflow: hidden;
+  height: 6px; background: var(--bg-primary); border-radius: var(--radius-full); overflow: hidden;
 }
 .progress-bar {
-  height: 100%; background: var(--accent-color); border-radius: 3px;
-  transition: width 0.6s ease;
+  height: 100%; background: var(--accent-color); border-radius: var(--radius-full);
+  transition: width 0.3s var(--ease-standard);
   min-width: 2%;
 }
 .progress-bar--active {
-  background: linear-gradient(90deg, var(--accent-color), color-mix(in srgb, var(--accent-color) 72%, #fff));
+  background: linear-gradient(90deg, var(--accent-color), var(--accent-hover));
   background-size: 200% 100%;
   animation: progressShimmer 1.5s ease-in-out infinite;
 }
@@ -1079,7 +1079,7 @@ onActivated(async () => {
 
 .loading-hint {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 24px; color: var(--text-tertiary); font-size: 13px;
+  padding: 24px; color: var(--text-tertiary); font-size: var(--fs-sm);
 }
 
 /* ---- 推荐入口卡片 ---- */
@@ -1107,13 +1107,13 @@ onActivated(async () => {
   border: 1px solid var(--border-color);
   background: var(--bg-secondary);
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: var(--fs-lg);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-  transition: background 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .rec-entries__arrow:hover { background: var(--bg-tertiary); }
 .rec-entries__arrow--left { left: -12px; }
@@ -1122,7 +1122,7 @@ onActivated(async () => {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--bg-secondary);
   border: 1px solid transparent;
   cursor: pointer;
@@ -1150,7 +1150,7 @@ onActivated(async () => {
 .rec-entry__cover-placeholder {
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, var(--accent-color), #d98a63);
+  background: linear-gradient(135deg, var(--accent-color), var(--accent-hover));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1168,7 +1168,7 @@ onActivated(async () => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  transition: background 0.3s ease;
+  transition: background var(--dur-normal) var(--ease-standard);
 }
 .rec-entry--cover .rec-entry__info .rec-entry__title {
   color: #fff;
@@ -1188,10 +1188,10 @@ onActivated(async () => {
   right: 8px;
   bottom: 8px;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.32);
   backdrop-filter: blur(4px);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   letter-spacing: 0.3px;
   color: rgba(255, 255, 255, 0.82);
@@ -1216,13 +1216,13 @@ onActivated(async () => {
 .rec-entry__skeleton-line--title {
   height: 20px;
   width: 70%;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   margin-bottom: 3px;
 }
 .rec-entry__skeleton-line--sub {
   height: 17px;
   width: 45%;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 @keyframes recSkeletonShimmer {
   0% { background-position: 200% 0; }
@@ -1243,15 +1243,15 @@ onActivated(async () => {
 }
 
 .rec-entry__title {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .rec-entry__subtitle {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -1268,18 +1268,18 @@ onActivated(async () => {
 }
 .rec-lang-chip {
   padding: 6px 16px;
-  border-radius: 20px;
+  border-radius: var(--radius-full);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .rec-lang-chip:hover {
   border-color: var(--accent-color);
   background: var(--accent-bg);
 }
 .rec-lang-chip__label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 .rec-lang-chip:hover .rec-lang-chip__label {

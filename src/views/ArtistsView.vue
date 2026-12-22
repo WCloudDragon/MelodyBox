@@ -174,22 +174,6 @@ function playArtist(artist) {
   top: 0; left: 0; right: 0;
   z-index: 20;
 }
-.artists-view__header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 24px;
-}
-.artists-view__header h1 {
-  font-size: 28px;
-  font-weight: 700;
-  margin: 0;
-}
-.artists-view__count {
-  font-size: 14px;
-  color: var(--text-tertiary);
-}
-
 /* 空状态 */
 .empty-state {
   text-align: center;
@@ -198,10 +182,10 @@ function playArtist(artist) {
 }
 .empty-state p {
   margin: 16px 0 0;
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 .empty-sub {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
   opacity: 0.7;
 }
@@ -255,10 +239,10 @@ function playArtist(artist) {
   min-width: 150px;
   max-width: 100%;
   padding: 16px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   text-align: center;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .artist-card--phantom {
   visibility: hidden;
@@ -303,7 +287,7 @@ function playArtist(artist) {
   justify-content: center;
   color: #fff;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .artist-card:hover .avatar-overlay {
   opacity: 1;
@@ -320,8 +304,8 @@ function playArtist(artist) {
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   margin-bottom: 4px;
   text-align: left;
@@ -336,11 +320,11 @@ function playArtist(artist) {
   white-space: nowrap;
 }
 .artist-card__count {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
 .artist-card__albums {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   margin-top: 2px;
 }

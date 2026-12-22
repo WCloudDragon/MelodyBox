@@ -114,19 +114,19 @@
                   <h4 class="more-group__title">歌词排版</h4>
                   <div class="more-item">
                     <div class="more-item__head"><span>歌词字号</span><em>{{ settingsStore.lyricsFontSize }} px</em></div>
-                    <el-slider v-model="settingsStore.lyricsFontSize" :min="12" :max="60" :step="1" size="small" @change="saveNow" />
+                    <el-slider v-model="settingsStore.lyricsFontSize" :min="12" :max="60" :step="1" @change="saveNow" />
                   </div>
                   <div class="more-item">
                     <div class="more-item__head"><span>歌词字重</span><em>{{ settingsStore.lyricsFontWeight }}</em></div>
-                    <el-slider v-model="settingsStore.lyricsFontWeight" :min="250" :max="900" :step="50" size="small" @change="saveNow" />
+                    <el-slider v-model="settingsStore.lyricsFontWeight" :min="250" :max="900" :step="50" @change="saveNow" />
                   </div>
                   <div class="more-item">
                     <div class="more-item__head"><span>翻译词比例</span><em>{{ settingsStore.lyricsTransScale }}%</em></div>
-                    <el-slider v-model="settingsStore.lyricsTransScale" :min="50" :max="100" :step="5" size="small" @change="saveNow" />
+                    <el-slider v-model="settingsStore.lyricsTransScale" :min="50" :max="100" :step="5" @change="saveNow" />
                   </div>
                   <div class="more-item">
                     <div class="more-item__head"><span>活跃行放大</span><em>{{ settingsStore.lyricsActiveScale }}%</em></div>
-                    <el-slider v-model="settingsStore.lyricsActiveScale" :min="100" :max="130" :step="5" size="small" @change="saveNow" />
+                    <el-slider v-model="settingsStore.lyricsActiveScale" :min="100" :max="130" :step="5" @change="saveNow" />
                   </div>
                 </section>
 
@@ -165,12 +165,12 @@
                   <div class="more-item">
                     <div class="more-item__head"><span>画质档位</span></div>
                     <div class="more-chips">
-                      <button v-for="q in qualityOptions" :key="q.value" class="more-chip"
+                      <button v-ripple v-for="q in qualityOptions" :key="q.value" class="more-chip"
                               :class="{ active: settingsStore.qualityPreset === q.value }"
                               @click="setQuality(q.value)">{{ q.label }}</button>
                     </div>
                   </div>
-                  <button class="more-reset" @click="resetLyrics">恢复歌词默认</button>
+                  <button v-ripple class="more-reset" @click="resetLyrics">恢复歌词默认</button>
                 </section>
               </div>
             </div>
@@ -545,7 +545,7 @@ function onVolumeWheel(e) {
   border-top: 1px solid var(--border-color);
   flex-shrink: 0;
   z-index: 10;
-  transition: background 0.4s, border-top-color 0.4s;
+  transition: background var(--dur-slow) var(--ease-standard), border-top-color var(--dur-slow) var(--ease-standard);
 }
 
 /* ===== 顶部全宽进度条 ===== */
@@ -557,7 +557,7 @@ function onVolumeWheel(e) {
   height: 4px;
   cursor: pointer;
   z-index: 2;
-  transition: transform 0.15s, top 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0), background 0.4s;
+  transition: transform var(--dur-fast) var(--ease-standard), top var(--dur-page) var(--ease-standard), background var(--dur-slow) var(--ease-standard);
   background: var(--bg-tertiary);
   transform-origin: top;
 }
@@ -585,19 +585,19 @@ function onVolumeWheel(e) {
   height: 100%;
   background: var(--accent-color);
   border-radius: 0 2px 2px 0;
-  transition: background 0.4s;
+  transition: background var(--dur-slow) var(--ease-standard);
   position: absolute;
   left: 0; top: 0;
 }
 .progress-top__time {
   position: absolute;
   bottom: 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   text-shadow: 0 1px 3px rgba(0,0,0,0.6);
-  transition: color 0.4s;
+  transition: color var(--dur-slow) var(--ease-standard);
 }
 .progress-top__time--current { left: 8px; }
 .progress-top__time--total { right: 8px; }
@@ -608,17 +608,17 @@ function onVolumeWheel(e) {
   bottom: calc(100% + 2px);
   transform: translateX(-50%);
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
   z-index: 3;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  transition: background 0.4s, color 0.4s;
+  transition: background var(--dur-slow) var(--ease-standard), color var(--dur-slow) var(--ease-standard);
 }
 /* 沉浸模式进度条贴在栏底，气泡改为浮在栏内底部之上 */
 .player-bar.immersive .progress-tip {
@@ -638,7 +638,7 @@ function onVolumeWheel(e) {
   align-items: center;
   padding: 0 20px;
   gap: 16px;
-  transition: color 0.4s;
+  transition: color var(--dur-slow) var(--ease-standard);
 }
 
 /* 左侧：封面 + 歌名（在 grid 单元格内限制宽度，文字溢出省略） */
@@ -647,7 +647,7 @@ function onVolumeWheel(e) {
   display: flex;
   align-items: center;
   transform: translateX(var(--center-shift-x, 0px));
-  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-page) var(--ease-standard);
 }
 .now-playing {
   display: flex;
@@ -662,7 +662,7 @@ function onVolumeWheel(e) {
   /* 48px 包络内按封面原比例 contain：最长边贴边（竖版收窄、横版压低、方图 48×48） */
   width: min(48px, calc(48px * var(--cover-ratio, 1)));
   height: min(48px, calc(48px / var(--cover-ratio, 1)));
-  border-radius: 5px; object-fit: cover; flex-shrink: 0;
+  border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0;
 }
 .player-bar.cover-hidden .cover {
   visibility: hidden;
@@ -681,39 +681,39 @@ function onVolumeWheel(e) {
 .info {
   flex: 1; min-width: 0;
   transform: translateX(var(--info-shift-x));
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard);
 }
-.info__title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.4s; }
-.info__artist { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.4s; }
+.info__title { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--dur-slow) var(--ease-standard); }
+.info__artist { font-size: var(--fs-xs); color: var(--text-tertiary); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--dur-slow) var(--ease-standard); }
 
 /* 中间：控制按钮始终居中 */
 .player-bar__center {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--dur-slow) var(--ease-standard);
 }
 .controls { display: flex; align-items: center; gap: 10px; }
 .ctrl-btn {
   background: none; border: none; color: var(--text-secondary);
-  cursor: pointer; padding: 6px; border-radius: 50%;
+  cursor: pointer; width: 36px; height: 36px; padding: 0; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  transition: color 0.4s, background 0.4s; position: relative;
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard); position: relative;
 }
 .ctrl-btn:hover { color: var(--text-primary); background: var(--hover-bg-strong); }
-.ctrl-btn:disabled { opacity: 0.35; cursor: default; background: none; }
+.ctrl-btn:disabled { opacity: 0.45; cursor: default; background: none; }
 .ctrl-btn.active { color: var(--accent-color); }
 .ctrl-btn--play {
-  background: var(--accent-bg); color: var(--accent-color); padding: 6px;
-  transition: background 0.4s, color 0.4s;
+  background: var(--accent-bg); color: var(--accent-color); padding: 0;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .ctrl-btn--play:hover { background: var(--accent-color); color: #fff; }
 .queue-count {
   position: absolute; top: -2px; right: -2px;
-  font-size: 10px; background: var(--accent-color); color: #fff;
+  font-size: var(--fs-2xs); background: var(--accent-color); color: #fff;
   border-radius: 50%; width: 16px; height: 16px;
   display: flex; align-items: center; justify-content: center;
-  transition: background 0.4s, color 0.4s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 
 /* 右侧：音量控件，右对齐 */
@@ -721,7 +721,7 @@ function onVolumeWheel(e) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--dur-slow) var(--ease-standard);
 }
 .volume-area {
   display: flex;
@@ -748,7 +748,7 @@ function onVolumeWheel(e) {
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
   transform-origin: bottom right;
   z-index: 90;
@@ -762,13 +762,13 @@ function onVolumeWheel(e) {
   border-bottom: 1px solid var(--border-color);
 }
 .more-pop__title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   letter-spacing: 0.3px;
 }
 .more-pop__hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
 .more-pop__grid {
@@ -788,9 +788,9 @@ function onVolumeWheel(e) {
 }
 .more-group__title {
   margin: 0 0 1px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 1px;
   color: var(--text-tertiary);
 }
 .more-item {
@@ -802,12 +802,12 @@ function onVolumeWheel(e) {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
 }
 .more-item__head em {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
@@ -816,7 +816,7 @@ function onVolumeWheel(e) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   cursor: default;
 }
@@ -829,13 +829,13 @@ function onVolumeWheel(e) {
 .more-chip {
   flex: 1;
   padding: 5px 0;
-  font-size: 12px;
-  border-radius: 6px;
+  font-size: var(--fs-xs);
+  border-radius: var(--radius-full);
   border: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: color 0.2s, background 0.2s, border-color 0.2s;
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
 .more-chip:hover { background: var(--hover-bg-strong); color: var(--text-primary); }
 .more-chip.active {
@@ -846,20 +846,18 @@ function onVolumeWheel(e) {
 .more-reset {
   margin-top: auto;
   padding: 6px 0;
-  font-size: 12px;
-  border-radius: 6px;
+  font-size: var(--fs-xs);
+  border-radius: var(--radius-full);
   border: 1px dashed var(--border-color);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: color 0.2s, border-color 0.2s;
+  transition: color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
 .more-reset:hover { color: var(--text-secondary); border-color: var(--text-tertiary); }
 
 /* 面板内 Element Plus 控件压缩到设置面板的密度 */
 .more-pop :deep(.el-slider) {
-  --el-slider-height: 4px;
-  --el-slider-button-size: 12px;
   margin: 0;
 }
 .more-pop :deep(.el-switch) {
@@ -872,16 +870,16 @@ function onVolumeWheel(e) {
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: color 0.4s, background 0.4s;
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
   position: relative;
 }
 .volume-btn:hover { color: var(--text-primary); background: var(--hover-bg-strong); }
 .volume-btn__text {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   min-width: 28px;
 }
@@ -899,7 +897,7 @@ function onVolumeWheel(e) {
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 14px 10px 10px;
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
@@ -915,7 +913,7 @@ function onVolumeWheel(e) {
   width: 4px;
   height: 100%;
   background: var(--bg-tertiary);
-  border-radius: 2px;
+  border-radius: var(--radius-full);
   position: relative;
   overflow: visible;
 }
@@ -926,7 +924,7 @@ function onVolumeWheel(e) {
   width: 100%;
   height: 100%;
   background: var(--accent-color);
-  border-radius: 2px;
+  border-radius: var(--radius-full);
   transform-origin: bottom;
 }
 .volume-pop__thumb {
@@ -942,20 +940,20 @@ function onVolumeWheel(e) {
 }
 .volume-pop__slider.dragging .volume-pop__thumb { transition: none; }
 .volume-pop__val {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
   margin: 0;
   font-variant-numeric: tabular-nums;
-  transition: color 0.4s;
+  transition: color var(--dur-slow) var(--ease-standard);
 }
 
 /* ===== 过渡动画 ===== */
 .fade-enter-active {
-  transition: opacity 0.25s ease;
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 .fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .fade-enter-from,
 .fade-leave-to {
@@ -964,9 +962,8 @@ function onVolumeWheel(e) {
 
 /* 音量面板开闭动画：与右键菜单/排序面板同配方（弹性回弹入场 + 模糊缩小离场，中心锚点） */
 .volume-pop-enter-active {
-  animation: volume-pop-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transition: opacity 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  animation: volume-pop-pop var(--dur-pop) var(--ease-spring);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard);
 }
 .volume-pop-enter-from {
   opacity: 0;
@@ -978,9 +975,7 @@ function onVolumeWheel(e) {
   100% { transform: scale(1); }
 }
 .volume-pop-leave-active {
-  transition: opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .volume-pop-leave-to {
   opacity: 0;
@@ -1023,12 +1018,12 @@ function onVolumeWheel(e) {
   opacity: 0;
   width: 0;
   margin: 0;
-  transition: opacity 0.5s;
+  transition: opacity var(--dur-page) var(--ease-standard);
 }
 .player-bar.immersive .now-playing {
   justify-content: center;
   gap: 0;
-  transition: justify-content 0.5s, gap 0.5s;
+  transition: justify-content var(--dur-page) var(--ease-standard), gap var(--dur-page) var(--ease-standard);
 }
 .player-bar.immersive .info {
   flex: 0 0 auto;
@@ -1061,25 +1056,21 @@ function onVolumeWheel(e) {
 
 /* 下一曲：旧信息渐隐+模糊 | 新信息从下方 40px 滑入 + 渐显 */
 .info-next-leave-active {
-  transition: opacity 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slow) var(--ease-standard), filter var(--dur-slow) var(--ease-standard);
 }
 .info-next-leave-to { opacity: 0; filter: blur(6px); }
 .info-next-enter-active {
-  transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.0) !important,
-              opacity 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slow) var(--ease-standard) !important, opacity var(--dur-slow) var(--ease-standard);
 }
 .info-next-enter-from { transform: translateX(var(--info-shift-x)) translateY(40px) !important; opacity: 0; }
 
 /* 上一曲：旧信息渐隐+模糊 | 新信息从上方 -40px 滑入 + 渐显 */
 .info-prev-leave-active {
-  transition: opacity 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slow) var(--ease-standard), filter var(--dur-slow) var(--ease-standard);
 }
 .info-prev-leave-to { opacity: 0; filter: blur(6px); }
 .info-prev-enter-active {
-  transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.0) !important,
-              opacity 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slow) var(--ease-standard) !important, opacity var(--dur-slow) var(--ease-standard);
 }
 .info-prev-enter-from { transform: translateX(var(--info-shift-x)) translateY(-40px) !important; opacity: 0; }
 
@@ -1106,8 +1097,7 @@ function onVolumeWheel(e) {
 /* 下一曲：旧封面以顶部中心为锚点缩小渐隐 | 新封面从底部缩小放大渐显 */
 .cover-next-enter-active,
 .cover-next-leave-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard), opacity var(--dur-slower) var(--ease-standard);
 }
 .cover-next-leave-active { transform-origin: top center; }
 .cover-next-leave-to   { transform: scale(0.65); opacity: 0; }
@@ -1117,8 +1107,7 @@ function onVolumeWheel(e) {
 /* 上一曲：旧封面以底部中心为锚点缩小渐隐 | 新封面从顶部缩小放大渐显 */
 .cover-prev-enter-active,
 .cover-prev-leave-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard), opacity var(--dur-slower) var(--ease-standard);
 }
 .cover-prev-leave-active { transform-origin: bottom center; }
 .cover-prev-leave-to   { transform: scale(0.65); opacity: 0; }

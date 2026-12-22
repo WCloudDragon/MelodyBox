@@ -73,7 +73,7 @@ export function useLyricViewport({
         // 用户滚动模式下要恢复滚轮滚动自己的过渡，否则下一次滚动会变生硬
         requestAnimationFrame(() => {
           if (!scrollRef.value) return
-          scrollRef.value.style.transition = isUserScrolling.value ? 'transform 0.15s ease-out' : ''
+          scrollRef.value.style.transition = isUserScrolling.value ? 'transform var(--dur-fast) var(--ease-standard)' : ''
         })
       }, ms)
     }
@@ -186,7 +186,7 @@ export function useLyricViewport({
       commitContainerScroll(ty, 'none')
       // 恢复滚轮滚动应有的过渡，否则下一次滚动会变得生硬
       requestAnimationFrame(() => {
-        if (scrollRef.value) scrollRef.value.style.transition = 'transform 0.15s ease-out'
+        if (scrollRef.value) scrollRef.value.style.transition = 'transform var(--dur-fast) var(--ease-standard)'
       })
     }
 
@@ -273,7 +273,7 @@ export function useLyricViewport({
       // 进入用户滚动模式
       if (!isUserScrolling.value) {
         isUserScrolling.value = true
-        scrollRef.value.style.transition = 'transform 0.15s ease-out'
+        scrollRef.value.style.transition = 'transform var(--dur-fast) var(--ease-standard)'
       }
 
       // 从当前 computed transform 读取位置

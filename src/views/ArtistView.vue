@@ -24,14 +24,14 @@
           <p>{{ artist.tracks.length }} 首歌曲</p>
           <!-- 操作按钮在信息列内：靠左下贴底、横向排布 -->
           <div class="artist-header__actions">
-            <el-button type="primary" @click="playAll">播放全部</el-button>
+            <el-button v-ripple type="primary" @click="playAll">播放全部</el-button>
           </div>
         </div>
       </div>
 
       <!-- 类别 tab（与搜索页同款语言）：歌曲 / 专辑 -->
       <div class="artist-tabs">
-        <button
+        <button v-ripple
           v-for="t in artistTabs"
           :key="t.key"
           class="artist-tab"
@@ -44,12 +44,12 @@
       <div v-if="activeTab === 'songs' && multiSelectMode && selected.size > 0" class="batch-toolbar">
         <span>已选 <span class="batch-toolbar__count">{{ selected.size }}</span> 首</span>
         <span class="batch-toolbar__actions">
-          <el-button size="small" @click="batchPlay(artist.tracks.filter(t => selected.has(t.path)))">播放选中</el-button>
-          <el-button size="small" @click="batchAddQueueNext(artist.tracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
-          <el-button size="small" @click="batchAddQueue(artist.tracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
-          <el-button size="small" @click="showAddPlaylistDialog(artist.tracks.filter(t => selected.has(t.path)))">添加到歌单</el-button>
-          <el-button size="small" @click="selectAll(artist.tracks)">全选</el-button>
-          <el-button size="small" @click="clearSelection">取消</el-button>
+          <el-button v-ripple size="small" @click="batchPlay(artist.tracks.filter(t => selected.has(t.path)))">播放选中</el-button>
+          <el-button v-ripple size="small" @click="batchAddQueueNext(artist.tracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
+          <el-button v-ripple size="small" @click="batchAddQueue(artist.tracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
+          <el-button v-ripple size="small" @click="showAddPlaylistDialog(artist.tracks.filter(t => selected.has(t.path)))">添加到歌单</el-button>
+          <el-button v-ripple size="small" @click="selectAll(artist.tracks)">全选</el-button>
+          <el-button v-ripple size="small" @click="clearSelection">取消</el-button>
         </span>
       </div>
 
@@ -90,7 +90,7 @@
             </span>
             <span class="col-time">{{ formatDuration(track.duration) }}</span>
             <span class="col-action">
-              <el-checkbox v-if="multiSelectMode" :model-value="isSelected(track)" @change="toggleSelect(track)" />
+              <AppCheckbox v-if="multiSelectMode" :model-value="isSelected(track)" @update:model-value="toggleSelect(track)" />
             </span>
         </div>
       </div>
@@ -146,6 +146,7 @@ import { useTrackList } from '@/composables/useTrackList'
 import { formatDuration, qualityClass } from '@/utils/format'
 import { ElMessage } from '@/utils/toast'
 import LazyCover from '@/components/LazyCover.vue'
+import AppCheckbox from '@/components/AppCheckbox.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import ListPageHeader from '@/components/music/ListPageHeader.vue'
 
@@ -240,31 +241,31 @@ function batchAddQueueNext(tracks) {
   position: relative;
   padding: 6px 12px;
   border: none; background: none;
-  font-size: 14px; color: var(--text-secondary);
-  cursor: pointer; border-radius: 6px;
-  transition: color 0.15s, background 0.15s;
+  font-size: var(--fs-sm); color: var(--text-secondary);
+  cursor: pointer; border-radius: var(--radius-sm);
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .artist-tab:hover { color: var(--text-primary); background: var(--hover-bg); }
-.artist-tab.active { color: var(--accent-color); font-weight: 600; }
+.artist-tab.active { color: var(--accent-color); font-weight: var(--fw-semibold); }
 .artist-tab.active::after {
   content: '';
   position: absolute; left: 50%; bottom: 0;
   transform: translateX(-50%);
-  width: 18px; height: 3px; border-radius: 2px;
+  width: 18px; height: 3px; border-radius: var(--radius-full);
   background: var(--accent-color);
 }
-.artist-tab__count { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--text-tertiary); }
+.artist-tab__count { margin-left: 4px; font-size: var(--fs-xs); font-weight: var(--fw-regular); color: var(--text-tertiary); }
 .artist-tab.active .artist-tab__count { color: var(--accent-color); }
 
 /* 专辑网格（卡片自带 12px 内边距，封面/文字落在基准线） */
 .artist-albums { display: flex; flex-wrap: wrap; gap: 8px; }
 .album-card {
-  width: 170px; cursor: pointer; border-radius: 10px;
-  padding: 12px; transition: background 0.2s;
+  width: 170px; cursor: pointer; border-radius: var(--radius-card);
+  padding: 12px; transition: background var(--dur-fast) var(--ease-standard);
 }
 .album-card:hover { background: var(--hover-bg); }
 .album-card__cover {
-  width: 100%; aspect-ratio: 1; border-radius: 8px;
+  width: 100%; aspect-ratio: 1; border-radius: var(--radius-md);
   overflow: hidden; margin-bottom: 10px;
   background: var(--bg-tertiary);
 }
@@ -274,8 +275,8 @@ function batchAddQueueNext(tracks) {
   display: flex; align-items: center; justify-content: center;
   color: var(--text-tertiary);
 }
-.album-card__name { font-size: 13px; font-weight: 500; margin-bottom: 2px; }
-.album-card__meta { font-size: 12px; color: var(--text-tertiary); }
+.album-card__name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin-bottom: 2px; }
+.album-card__meta { font-size: var(--fs-xs); color: var(--text-tertiary); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .artist-header {
@@ -298,7 +299,7 @@ function batchAddQueueNext(tracks) {
   color: var(--text-tertiary);
 }
 .artist-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.artist-info p { color: var(--text-tertiary); margin: 0; font-size: 14px; }
+.artist-info p { color: var(--text-tertiary); margin: 0; font-size: var(--fs-sm); }
 /* 操作按钮：靠左下、横向排布 */
 .artist-header__actions { margin-top: auto; display: flex; gap: 8px; flex-shrink: 0; }
 
@@ -306,7 +307,7 @@ function batchAddQueueNext(tracks) {
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: 16px;
 }
-.section-header h3 { font-size: 18px; margin: 0; }
+.section-header h3 { font-size: var(--fs-lg); margin: 0; }
 .section-header__actions { display: flex; gap: 8px; align-items: center; }
 
 .track-row {
@@ -316,8 +317,8 @@ function batchAddQueueNext(tracks) {
   /* 与音乐库页同规格：内容落 --page-pad-x 基准线 */
   padding: 0 var(--page-pad-x, 12px);
   height: 64px;
-  border-radius: 6px;
-  transition: background 0.15s;
+  border-radius: var(--radius-sm);
+  transition: background var(--dur-fast) var(--ease-standard);
   content-visibility: auto;
   contain-intrinsic-size: 64px;
   contain: layout style paint;
@@ -335,29 +336,29 @@ function batchAddQueueNext(tracks) {
 .track-row--ctx-active { background: var(--hover-bg); }
 
 .col-index { width: 40px; text-align: center; position: relative; }
-.col-index .index-num { font-size: 13px; color: var(--text-tertiary); transition: opacity 0.12s; }
+.col-index .index-num { font-size: var(--fs-sm); color: var(--text-tertiary); transition: opacity var(--dur-fast) var(--ease-standard); }
 .col-index .play-icon {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   cursor: pointer; color: var(--accent-color);
-  opacity: 0; pointer-events: none; transition: opacity 0.12s;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .track-row:hover .col-index .index-num, .track-row--ctx-active .col-index .index-num { opacity: 0; }
 .track-row:hover .col-index .play-icon, .track-row--ctx-active .col-index .play-icon { opacity: 1; pointer-events: auto; }
 
-.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 15px; overflow: hidden; }
+.col-title { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); overflow: hidden; }
 .col-title__text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.col-title__name { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__name { font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-title__artist-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-title__artist { font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
-.row-cover { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.col-title__artist { font-size: var(--fs-xs); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
+.row-cover { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
 .row-cover--empty {
   background: var(--bg-tertiary); display: flex;
   align-items: center; justify-content: center; color: var(--text-tertiary);
 }
-.col-album { font-size: 14px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-album { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-quality { width: 52px; display: flex; align-items: center; justify-content: flex-end; }
-.col-time { width: 60px; text-align: right; font-size: 13px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.col-time { width: 60px; text-align: right; font-size: var(--fs-sm); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .col-action { width: 40px; text-align: center; }
 .link { color: var(--text-secondary); text-decoration: none; }
 .link:hover { color: var(--accent-color); text-decoration: underline; }

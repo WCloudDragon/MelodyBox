@@ -42,12 +42,12 @@
         </template>
 
         <div class="modal-footer">
-          <button
+          <button v-ripple
             v-if="showCancel"
             class="modal-btn modal-btn--cancel"
             @click="handleCancel"
           >{{ cancelText }}</button>
-          <button
+          <button v-ripple
             class="modal-btn modal-btn--confirm"
             :class="{ 'modal-btn--danger': danger }"
             :disabled="!bodyValid"
@@ -154,7 +154,7 @@ function emitClosed() {
   max-width: 90vw;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
   padding: 24px;
 }
@@ -164,14 +164,14 @@ function emitClosed() {
 }
 
 .modal-header h3 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   margin: 0;
 }
 
 .modal-message {
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   color: var(--text-secondary);
   margin: 0 0 16px;
@@ -182,25 +182,35 @@ function emitClosed() {
   margin: 2px 0 10px;
   padding: 10px 12px;
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .modal-input {
   width: 100%;
-  padding: 10px 12px;
+  height: 34px;
+  padding: 0 12px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-family: inherit;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color var(--dur-fast) var(--ease-standard);
   margin-bottom: 4px;
+}
+
+.modal-input:hover {
+  border-color: var(--border-hover);
 }
 
 .modal-input:focus {
   border-color: var(--accent-color);
+}
+
+.modal-input:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 
 .modal-input::placeholder {
@@ -208,7 +218,7 @@ function emitClosed() {
 }
 
 .modal-input-error {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: #f56c6c;
   margin: 4px 0 0;
 }
@@ -221,13 +231,17 @@ function emitClosed() {
 }
 
 .modal-btn {
-  padding: 8px 20px;
-  border-radius: 8px;
+  height: 34px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
   border: none;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-family: inherit;
   cursor: pointer;
-  transition: opacity 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard);
 }
 
 .modal-btn:active {
@@ -256,7 +270,7 @@ function emitClosed() {
 }
 
 .modal-btn--confirm:hover {
-  background: color-mix(in srgb, var(--accent-color) 88%, #fff);
+  background: var(--accent-hover);
 }
 
 .modal-btn--danger {
@@ -269,9 +283,8 @@ function emitClosed() {
 
 /* ===== 进场：弹性缩放 + 模糊收拢 + 渐显（照搬右键菜单 ctx-menu-blur） ===== */
 .modal-dialog-enter-active {
-  animation: modal-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transition: opacity 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  animation: modal-pop var(--dur-pop) var(--ease-spring);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard);
 }
 
 .modal-dialog-enter-from {
@@ -286,9 +299,7 @@ function emitClosed() {
 
 /* ===== 离场：缩小 + 渐隐 + 模糊扩散 ===== */
 .modal-dialog-leave-active {
-  transition: opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 
 .modal-dialog-leave-to {
@@ -298,8 +309,8 @@ function emitClosed() {
 }
 
 /* ===== 背景遮罩淡入淡出 ===== */
-.modal-backdrop-enter-active { transition: opacity 0.2s ease; }
-.modal-backdrop-leave-active { transition: opacity 0.2s ease; }
+.modal-backdrop-enter-active { transition: opacity var(--dur-fast) var(--ease-standard); }
+.modal-backdrop-leave-active { transition: opacity var(--dur-fast) var(--ease-standard); }
 .modal-backdrop-enter-from,
 .modal-backdrop-leave-to { opacity: 0; }
 </style>

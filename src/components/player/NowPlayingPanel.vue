@@ -1743,7 +1743,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   z-index: 1002;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
   -webkit-app-region: no-drag;
   pointer-events: auto;
 }
@@ -1765,7 +1765,7 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 .np-empty__icon { font-size: 48px; }
-.np-empty__text { font-size: 18px; font-weight: 500; color: rgba(255,255,255,0.8); }
+.np-empty__text { font-size: var(--fs-lg); font-weight: var(--fw-medium); color: rgba(255,255,255,0.8); }
 
 /* ===== Apple Music 布局 ===== */
 .np-layout {
@@ -1796,7 +1796,7 @@ onBeforeUnmount(() => {
   /* 默认方形；加载到封面后按原图比例显示，且不超出最大高度 46vh */
   width: min(clamp(240px, 26vw, 520px), calc(46vh * var(--cover-ratio, 1)));
   aspect-ratio: var(--cover-ratio, 1);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(0,0,0,0.5);
   transform: translateZ(0);
@@ -1825,14 +1825,11 @@ onBeforeUnmount(() => {
    让几何立即收敛到终值，避免重新居中时读到过渡中间态。
    颜色、透明度、滤镜等不影响布局的过渡保持不变。 */
 .np-layout.is-resizing .lyric-line {
-  transition: opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              background 0.15s ease,
-              transform 0.12s ease;
+  transition: opacity var(--dur-slower) var(--ease-standard), filter var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
 }
 .np-layout.is-resizing .lyric-line__original,
 .np-layout.is-resizing .lyric-line__translation {
-  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: color 0.8s var(--ease-standard);
 }
 /* 拖拽进度条时锁住歌词行 hover：鼠标划过行不触发背景，避免干扰预览引导 */
 .lyrics-scroll.is-scrubbing .lyric-line {
@@ -1842,15 +1839,10 @@ onBeforeUnmount(() => {
   text-align: left; padding: 8px 0;
   /* filter 只做短过渡：文字滤镜每帧都要重新栅格化离屏层，
      与活跃行字号放大的 0.8s 完全重叠时会明显抢帧，这里压缩到 0.18s */
-  transition: padding 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              min-height 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              background 0.15s ease,
-              transform 0.12s ease;
+  transition: padding 0.8s var(--ease-standard), min-height 0.8s var(--ease-standard), opacity var(--dur-slower) var(--ease-standard), filter var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
   letter-spacing: 1px; user-select: none;
   min-height: 48px; display: flex; align-items: center;
-  cursor: pointer; border-radius: 10px; position: relative;
+  cursor: pointer; border-radius: var(--radius-md); position: relative;
   /* 把内容变化（字号/逐字/滤镜）的重排与重绘限制在本行内，
      避免活跃行缩放时整块歌词容器反复失效 */
   contain: layout paint;
@@ -1884,17 +1876,13 @@ onBeforeUnmount(() => {
   font-weight: var(--lyrics-weight, 700); color: rgba(255,255,255,0.25);
   max-width: var(--lyrics-ch-limit);
   /* 字重两端取同一变量、不会变化，去掉无意义的 font-weight 过渡 */
-  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              font-size 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              max-width 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard), max-width 0.8s var(--ease-standard);
 }
 .lyric-line__translation {
   margin: 0; font-size: var(--lyrics-base-trans, 10px); line-height: 1.3;
   font-weight: var(--lyrics-weight, 700); color: rgba(255,255,255,0.12);
   max-width: var(--lyrics-trans-ch-limit);
-  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              font-size 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              max-width 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard), max-width 0.8s var(--ease-standard);
 }
 /* 对唱：第二位演唱者的行靠右（不分色，仅站位区分） */
 .lyric-line--right { text-align: right; }
@@ -1911,10 +1899,7 @@ onBeforeUnmount(() => {
 .lyric-line.active .lyric-line__bg { color: rgba(255,255,255,0.42); }
 /* 显隐过渡：高度折叠 + 放大回弹 + 模糊收拢（曲线与全局过渡一致） */
 .lyric-bg-enter-active, .lyric-bg-leave-active {
-  transition: opacity 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard), max-height var(--dur-normal) var(--ease-standard);
   overflow: hidden;
   transform-origin: left top;
 }
@@ -1956,8 +1941,7 @@ onBeforeUnmount(() => {
 .word-seg {
   display: inline-block;
   color: rgba(255,255,255,0.25);
-  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.04s linear;
+  transition: color 0.8s var(--ease-standard), transform 0.04s linear;
 }
 .lyric-line.active .word-seg {
   color: rgba(255,255,255,0.35);
@@ -1990,8 +1974,7 @@ onBeforeUnmount(() => {
   display: inline-block;
   white-space: pre;
   color: rgba(255,255,255,0.2) !important;
-  transition: color 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.04s linear;
+  transition: color 0.8s var(--ease-standard), transform 0.04s linear;
 }
 .lyric-line__bg .bg-seg.word-seg--singing { color: rgba(255,255,255,0.32) !important; }
 .lyric-line__bg .bg-seg.word-seg--singing::before { color: rgba(255,255,255,0.78); }
@@ -2007,7 +1990,7 @@ onBeforeUnmount(() => {
   align-items: center; justify-content: center; gap: 12px; user-select: none;
 }
 .lyrics-empty-state__icon { font-size: 48px; margin-bottom: 8px; }
-.lyrics-empty-state__text { font-size: 18px; font-weight: 500; color: rgba(255,255,255,0.8); }
+.lyrics-empty-state__text { font-size: var(--fs-lg); font-weight: var(--fw-medium); color: rgba(255,255,255,0.8); }
 
 /* 空区长间隔提示：独立行（仅三点，无文字）；不挂 lyric-line，无 hover/指针交互 */
 .upcoming-hint-line {
@@ -2021,12 +2004,7 @@ onBeforeUnmount(() => {
   /* 高度过渡：句中空区后插入时由 --enter 展开；
      切歌时三点随歌词块首帧直接以最终高度出现（不挂 --enter），
      避免切歌重活阻塞首帧时动画被跳帧压缩成瞬间让位 */
-  transition: max-height 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              padding-top 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              padding-bottom 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: max-height var(--dur-normal) var(--ease-standard), padding-top var(--dur-normal) var(--ease-standard), padding-bottom var(--dur-normal) var(--ease-standard), opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 /* 下一句为对唱第二位（右对齐行）时三点也靠右；
    右侧留给最后一个点放大（7px → 16.1px）的空间，避免 overflow:hidden 裁切 */
@@ -2050,13 +2028,11 @@ onBeforeUnmount(() => {
   max-height: 0;
   padding-top: 0;
   padding-bottom: 0;
-  transition: max-height 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              padding-top 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              padding-bottom 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: max-height var(--dur-normal) var(--ease-standard), padding-top var(--dur-normal) var(--ease-standard), padding-bottom var(--dur-normal) var(--ease-standard);
 }
 .upcoming-hint-line--leaving .upcoming-hint-dots {
   height: 0;
-  transition: height 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: height var(--dur-normal) var(--ease-standard);
 }
 .upcoming-hint-dots {
   margin: 0;
@@ -2113,14 +2089,12 @@ onBeforeUnmount(() => {
   filter: blur(6px);
   transform: scale(0.4);
   transform-origin: center;
-  transition: opacity 1s ease,
-              filter 1s ease,
-              transform 1s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity 1s var(--ease-standard), filter 1s var(--ease-standard), transform 1s var(--ease-standard);
 }
 
 /* ===== 面板开闭过渡动画：从底部连贯上滑 ===== */
 .panel-slide-enter-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard);
   will-change: transform;
 }
 
@@ -2129,7 +2103,7 @@ onBeforeUnmount(() => {
 }
 
 .panel-slide-leave-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard);
   will-change: transform;
 }
 
@@ -2139,15 +2113,14 @@ onBeforeUnmount(() => {
 
 /* 关闭按钮显隐动画 — 与面板滑入/滑出同步 */
 .np-close-btn-fade-enter-active {
-  transition: opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.3s,
-              transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.3s;
+  transition: opacity var(--dur-slow) var(--ease-standard) 0.3s, transform var(--dur-slow) var(--ease-standard) 0.3s;
 }
 .np-close-btn-fade-enter-from {
   opacity: 0;
   transform: translateY(-10px);
 }
 .np-close-btn-fade-leave-active {
-  transition: opacity 0.25s ease-in, transform 0.25s ease-in;
+  transition: opacity var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .np-close-btn-fade-leave-to {
   opacity: 0;
@@ -2157,7 +2130,7 @@ onBeforeUnmount(() => {
 /* ===== 切歌动画：背景叠化（叠化 = 出入同步同速，零黑底穿透） ===== */
 .bg-fade-enter-active,
 .bg-fade-leave-active {
-  transition: opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slower) var(--ease-standard);
   position: absolute;
   top: -10%;
   left: -10%;
@@ -2187,8 +2160,7 @@ onBeforeUnmount(() => {
 /* 下一曲：i-旧封面以顶部中心为锚点缩小渐隐  ii-新封面以底部中心为锚点从最小值放大渐显 */
 .cover-next-enter-active,
 .cover-next-leave-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard), opacity var(--dur-slower) var(--ease-standard);
 }
 /* transform-origin 必须在 -active 上才能贯穿整个动画，-from/-to 只在首尾瞬间存在 */
 .cover-next-leave-active { transform-origin: top center; }
@@ -2199,8 +2171,7 @@ onBeforeUnmount(() => {
 /* 上一曲：i-旧封面以底部中心为锚点缩小渐隐  ii-新封面以顶部中心为锚点从最小值放大渐显 */
 .cover-prev-enter-active,
 .cover-prev-leave-active {
-  transition: transform 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: transform var(--dur-slower) var(--ease-standard), opacity var(--dur-slower) var(--ease-standard);
 }
 .cover-prev-leave-active { transform-origin: bottom center; }
 .cover-prev-leave-to   { transform: scale(0.65); opacity: 0; }
@@ -2216,8 +2187,7 @@ onBeforeUnmount(() => {
 /* ===== 歌词切歌过渡动画：旧歌词先淡出，新歌词再淡入（有先后，不交叉） ===== */
 .lyrics-next-leave-active,
 .lyrics-prev-leave-active {
-  transition: opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-slow) var(--ease-standard), filter var(--dur-slow) var(--ease-standard);
   position: absolute;
   top: 0;
   width: 100%;
@@ -2226,8 +2196,7 @@ onBeforeUnmount(() => {
 .lyrics-next-enter-active,
 .lyrics-prev-enter-active {
   /* 延迟一个完整的淡出时长再开始淡入，形成「先出后进」的顺序 */
-  transition: opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.4s,
-              filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0) 0.4s;
+  transition: opacity var(--dur-slow) var(--ease-standard) 0.4s, filter var(--dur-slow) var(--ease-standard) 0.4s;
   position: relative;
   z-index: 1;
 }

@@ -68,15 +68,13 @@ const emit = defineEmits(['update:modelValue'])
   justify-content: center;
   box-sizing: border-box;
   /* 松手回弹：右键菜单同款过冲曲线（放大后回弹归位） */
-  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 0.22s ease,
-    border-color 0.22s ease;
+  transition: transform var(--dur-pop) var(--ease-spring), background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
 
 /* 按下：快速缩小（同歌词行 :active 按压手感）；松手后走上面的回弹曲线 */
 .app-checkbox:active .app-checkbox__box {
   transform: scale(0.82);
-  transition: transform 0.12s ease-out;
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 .app-checkbox:hover:not(.is-checked) .app-checkbox__box {
@@ -93,7 +91,7 @@ const emit = defineEmits(['update:modelValue'])
   width: 11px;
   height: 9px;
   transform: translate(-0.2px, 0) scale(0);
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform var(--dur-pop) var(--ease-spring);
 }
 .app-checkbox.is-checked .app-checkbox__check {
   transform: translate(-0.2px, 0) scale(1);
@@ -105,7 +103,7 @@ const emit = defineEmits(['update:modelValue'])
 }
 
 .app-checkbox__label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-secondary);
 }

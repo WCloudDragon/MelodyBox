@@ -8,7 +8,7 @@
       :multi-select-active="multiSelectMode"
       @toggle-multi-select="toggleSelectMode"
     >
-      <el-button @click="refresh" :loading="loading">
+      <el-button v-ripple @click="refresh" :loading="loading">
         <el-icon><Refresh /></el-icon>
       </el-button>
     </ListPageHeader>
@@ -17,12 +17,12 @@
     <div v-if="multiSelectMode && selected.size > 0" class="batch-toolbar">
       <span>已选 <span class="batch-toolbar__count">{{ selected.size }}</span> 首</span>
       <span class="batch-toolbar__actions">
-        <el-button size="small" @click="batchPlay(filtered.filter(t => selected.has(t.path)))">播放选中</el-button>
-        <el-button size="small" @click="batchAddQueueNext(filtered.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
-        <el-button size="small" @click="batchAddQueue(filtered.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
-        <el-button size="small" @click="showAddPlaylistDialog(filtered.filter(t => selected.has(t.path)))">添加到歌单</el-button>
-        <el-button size="small" @click="selectAll(filtered)">全选</el-button>
-        <el-button size="small" @click="clearSelection">取消</el-button>
+        <el-button v-ripple size="small" @click="batchPlay(filtered.filter(t => selected.has(t.path)))">播放选中</el-button>
+        <el-button v-ripple size="small" @click="batchAddQueueNext(filtered.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
+        <el-button v-ripple size="small" @click="batchAddQueue(filtered.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
+        <el-button v-ripple size="small" @click="showAddPlaylistDialog(filtered.filter(t => selected.has(t.path)))">添加到歌单</el-button>
+        <el-button v-ripple size="small" @click="selectAll(filtered)">全选</el-button>
+        <el-button v-ripple size="small" @click="clearSelection">取消</el-button>
       </span>
     </div>
 
@@ -77,7 +77,7 @@
             </span>
             <span class="col-count">{{ track.play_count || 0 }} 次</span>
             <span class="col-action">
-              <el-checkbox v-if="multiSelectMode" :model-value="isSelected(track)" @change="toggleSelect(track)" />
+              <AppCheckbox v-if="multiSelectMode" :model-value="isSelected(track)" @update:model-value="toggleSelect(track)" />
             </span>
           </div>
         </div>
@@ -112,6 +112,7 @@ import { useLibraryStore } from '@/stores/library'
 import { useTrackList } from '@/composables/useTrackList'
 import { ElMessage } from '@/utils/toast'
 import LazyCover from '@/components/LazyCover.vue'
+import AppCheckbox from '@/components/AppCheckbox.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import ListPageHeader from '@/components/music/ListPageHeader.vue'
 
@@ -253,8 +254,6 @@ refresh()
   left: 16px; right: 16px;
   z-index: 21;
 }
-.top-plays-view__header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-.top-plays-view__header h1 { font-size: 28px; font-weight: 700; margin: 0; }
 .header-actions { display: flex; gap: 8px; }
 
 .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
@@ -262,8 +261,8 @@ refresh()
 .filter-select { width: 120px; }
 
 .loading-state, .empty-state { text-align: center; padding: calc(var(--content-top, 60px) + var(--lph-h, 58px) + 80px) 32px 80px; color: var(--text-tertiary); }
-.loading-state p, .empty-state p { margin: 16px 0; font-size: 15px; }
-.empty-hint { font-size: 13px !important; }
+.loading-state p, .empty-state p { margin: 16px 0; font-size: var(--fs-md); }
+.empty-hint { font-size: var(--fs-sm); }
 
 .tracks-list { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 /* 滚动容器上伸至窗口顶（内容穿 TitleBar 背后）；wrapper 前的 spacer 提供首行偏移 */
@@ -283,8 +282,8 @@ refresh()
   grid-template-columns: 40px 1fr 1fr 112px 40px;
   align-items: center;
   /* 内容落在 --page-pad-x 基准线；hover 背景天然从基准线左一个 pad 处开始（呼吸感） */
-  padding: 0 var(--page-pad-x, 12px); border-radius: 6px;
-  height: 64px; transition: background 0.15s; cursor: default;
+  padding: 0 var(--page-pad-x, 12px); border-radius: var(--radius-sm);
+  height: 64px; transition: background var(--dur-fast) var(--ease-standard); cursor: default;
 }
 .track-row:hover, .track-row--ctx-active { background: var(--hover-bg); }
 /* 多选选中：整行背景高亮（当前播放只染文本，不染背景） */
@@ -300,26 +299,26 @@ refresh()
 .track-row--ctx-active { background: var(--hover-bg); }
 
 .col-index { width: 40px; text-align: center; position: relative; }
-.col-index .index-num { font-size: 13px; color: var(--text-tertiary); transition: opacity 0.12s; }
-.col-index .play-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); cursor: pointer; color: var(--accent-color); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.col-index .index-num { font-size: var(--fs-sm); color: var(--text-tertiary); transition: opacity var(--dur-fast) var(--ease-standard); }
+.col-index .play-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); cursor: pointer; color: var(--accent-color); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard); }
 .track-row:hover .col-index .index-num, .track-row:hover .col-index .rank-badge, .track-row--ctx-active .col-index .index-num, .track-row--ctx-active .col-index .rank-badge { opacity: 0; }
 .track-row:hover .col-index .play-icon, .track-row--ctx-active .col-index .play-icon { opacity: 1; pointer-events: auto; }
 
 /* 前三名奖牌收进 40px 序号列，与其它页序号列同宽 */
-.rank-badge { font-size: 16px; line-height: 1; transition: opacity 0.12s; }
+.rank-badge { font-size: var(--fs-md); line-height: 1; transition: opacity var(--dur-fast) var(--ease-standard); }
 
 .col-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .col-title__text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.col-title__name { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__name { font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-title__artist-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-title__artist { font-size: 12px; line-height: 1.3; color: var(--text-secondary); }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
+.col-title__artist { font-size: var(--fs-xs); line-height: 1.3; color: var(--text-secondary); }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
 .link { color: var(--text-secondary); text-decoration: none; }
 .link:hover { color: var(--accent-color); text-decoration: underline; }
 
-.row-cover { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.row-cover { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
 .row-cover--empty { background: var(--bg-tertiary); display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
-.col-album { font-size: 14px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-count { width: 112px; font-size: 14px; color: var(--accent-color); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.col-album { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-count { width: 112px; font-size: var(--fs-sm); color: var(--accent-color); font-weight: var(--fw-semibold); text-align: right; font-variant-numeric: tabular-nums; }
 .col-action { width: 40px; text-align: center; }
 </style>

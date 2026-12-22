@@ -18,7 +18,7 @@
       @filter-clear="clearFilters"
       @toggle-multi-select="toggleSelectMode"
     >
-      <el-button
+      <el-button v-ripple
         @click="libraryStore.rescanAllFolders"
         title="重新扫描全部文件夹"
         v-if="isElectron && libraryStore.scanDirs.length > 0"
@@ -31,13 +31,13 @@
     <div v-if="multiSelectMode && selected.size > 0" class="batch-toolbar">
       <span>已选 <span class="batch-toolbar__count">{{ selected.size }}</span> 首</span>
       <span class="batch-toolbar__actions">
-        <el-button size="small" @click="batchPlay(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">播放选中</el-button>
-        <el-button size="small" @click="batchAddQueueNext(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
-        <el-button size="small" @click="batchAddQueue(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
-        <el-button size="small" @click="showAddPlaylistDialog(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">添加到歌单</el-button>
-        <el-button size="small" type="danger" plain :loading="removing" @click="removeFromLibrary(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">从音乐库移除</el-button>
-        <el-button size="small" @click="selectAll(libraryStore.filteredTracks)">全选</el-button>
-        <el-button size="small" @click="clearSelection">取消</el-button>
+        <el-button v-ripple size="small" @click="batchPlay(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">播放选中</el-button>
+        <el-button v-ripple size="small" @click="batchAddQueueNext(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">插播至当前播放后</el-button>
+        <el-button v-ripple size="small" @click="batchAddQueue(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">插播至队列末尾</el-button>
+        <el-button v-ripple size="small" @click="showAddPlaylistDialog(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">添加到歌单</el-button>
+        <el-button v-ripple size="small" type="danger" plain :loading="removing" @click="removeFromLibrary(libraryStore.filteredTracks.filter(t => selected.has(t.path)))">从音乐库移除</el-button>
+        <el-button v-ripple size="small" @click="selectAll(libraryStore.filteredTracks)">全选</el-button>
+        <el-button v-ripple size="small" @click="clearSelection">取消</el-button>
       </span>
     </div>
 
@@ -45,7 +45,7 @@
     <div v-if="!hasMusic && !libraryStore.isLoading" class="empty-state">
       <el-icon size="48"><Folder /></el-icon>
       <p>音乐库为空</p>
-      <el-button type="primary" @click="handleImport" v-if="isElectron">导入本地音乐</el-button>
+      <el-button v-ripple type="primary" @click="handleImport" v-if="isElectron">导入本地音乐</el-button>
     </div>
 
     <div v-else-if="libraryStore.isLoading" class="loading-state">
@@ -105,7 +105,7 @@
             </span>
             <span class="col-time">{{ formatDuration(track.duration) }}</span>
             <span class="col-action">
-              <el-checkbox v-if="multiSelectMode" :model-value="isSelected(track)" @change="toggleSelect(track)" />
+              <AppCheckbox v-if="multiSelectMode" :model-value="isSelected(track)" @update:model-value="toggleSelect(track)" />
             </span>
           </div>
         </div>
@@ -133,8 +133,8 @@
         </div>
       </div>
       <template #footer>
-        <el-button @click="playTrack(detailTrack)" type="primary">播放</el-button>
-        <el-button @click="detailVisible = false">关闭</el-button>
+        <el-button v-ripple @click="playTrack(detailTrack)" type="primary">播放</el-button>
+        <el-button v-ripple @click="detailVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 
@@ -180,6 +180,7 @@ import { apiUrl } from '@/config/api'
 import { useModal } from '@/composables/useModal'
 import MusicCard from '@/components/music/MusicCard.vue'
 import LazyCover from '@/components/LazyCover.vue'
+import AppCheckbox from '@/components/AppCheckbox.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import ListPageHeader from '@/components/music/ListPageHeader.vue'
 import { ElMessage } from '@/utils/toast'
@@ -370,11 +371,6 @@ async function removeFromLibrary(tracks) {
   left: 16px; right: 16px;
   z-index: 21;
 }
-.library-view__header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 24px;
-}
-.library-view__header h1 { font-size: 28px; font-weight: 700; margin: 0; }
 .header-actions { display: flex; gap: 8px; }
 
 .toolbar {
@@ -388,7 +384,7 @@ async function removeFromLibrary(tracks) {
   text-align: center; padding: calc(var(--content-top, 60px) + var(--lph-h, 58px) + 80px) 32px 80px;
   color: var(--text-tertiary);
 }
-.empty-state p, .loading-state p { margin: 16px 0; font-size: 15px; }
+.empty-state p, .loading-state p { margin: 16px 0; font-size: var(--fs-md); }
 
 /* 网格视图：滚动容器全高上伸至窗口顶（内容穿 TitleBar 背后），padding-top 提供首行偏移 */
 .tracks-grid {
@@ -420,8 +416,8 @@ async function removeFromLibrary(tracks) {
   grid-template-columns: 40px 1fr 1fr 52px 60px 40px;
   align-items: center;
   /* 内容落在 --page-pad-x 基准线；hover 背景天然从基准线左一个 pad 处开始（呼吸感） */
-  padding: 0 var(--page-pad-x, 12px); border-radius: 6px;
-  height: 64px; transition: background 0.15s; cursor: default;
+  padding: 0 var(--page-pad-x, 12px); border-radius: var(--radius-sm);
+  height: 64px; transition: background var(--dur-fast) var(--ease-standard); cursor: default;
 }
 .track-row:hover, .track-row--ctx-active { background: var(--hover-bg); }
 /* 多选选中：整行背景高亮（当前播放只染文本，不染背景） */
@@ -436,29 +432,29 @@ async function removeFromLibrary(tracks) {
 .track-row--ctx-active { background: var(--hover-bg); }
 
 .col-index { width: 40px; text-align: center; position: relative; }
-.col-index .index-num { font-size: 13px; color: var(--text-tertiary); transition: opacity 0.12s; }
+.col-index .index-num { font-size: var(--fs-sm); color: var(--text-tertiary); transition: opacity var(--dur-fast) var(--ease-standard); }
 .col-index .play-icon {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   cursor: pointer; color: var(--accent-color);
-  opacity: 0; pointer-events: none; transition: opacity 0.12s;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .track-row:hover .col-index .index-num, .track-row--ctx-active .col-index .index-num { opacity: 0; }
 .track-row:hover .col-index .play-icon, .track-row--ctx-active .col-index .play-icon { opacity: 1; pointer-events: auto; }
 
 .col-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .col-title__text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.col-title__name { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-title__name { font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-title__artist-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.col-title__artist { font-size: 12px; line-height: 1.3; }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
-.row-cover { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.col-title__artist { font-size: var(--fs-xs); line-height: 1.3; }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
+.row-cover { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
 .row-cover--empty {
   background: var(--bg-tertiary); display: flex;
   align-items: center; justify-content: center; color: var(--text-tertiary);
 }
-.col-album { font-size: 14px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-album { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-quality { width: 52px; display: flex; align-items: center; justify-content: flex-end; }
-.col-time { width: 60px; text-align: right; font-size: 13px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.col-time { width: 60px; text-align: right; font-size: var(--fs-sm); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .col-action { width: 40px; text-align: center; }
 
 .link { color: var(--text-secondary); text-decoration: none; }
@@ -466,15 +462,15 @@ async function removeFromLibrary(tracks) {
 
 /* 详情弹窗 */
 .track-detail { display: flex; gap: 24px; }
-.detail-cover { width: 160px; height: 160px; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.detail-cover { width: 160px; height: 160px; border-radius: var(--radius-lg); overflow: hidden; flex-shrink: 0; }
 .detail-cover img { width: 100%; height: 100%; object-fit: cover; }
 .detail-cover--empty {
   background: var(--bg-tertiary); display: flex;
   align-items: center; justify-content: center; color: var(--text-tertiary);
 }
-.detail-info { font-size: 13px; line-height: 2; }
+.detail-info { font-size: var(--fs-sm); line-height: 2; }
 .detail-info p { margin: 0; }
-.path-text { font-size: 11px; color: var(--text-tertiary); word-break: break-all; }
+.path-text { font-size: var(--fs-xs); color: var(--text-tertiary); word-break: break-all; }
 
 .locate-btn {
   position: fixed;
@@ -491,7 +487,7 @@ async function removeFromLibrary(tracks) {
   justify-content: center;
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  transition: transform 0.2s, opacity 0.2s;
+  transition: transform var(--dur-fast) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard);
 }
 .locate-btn:hover {
   transform: scale(1.1);

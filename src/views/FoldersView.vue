@@ -3,14 +3,14 @@
     <div class="folders-view__header">
       <h1>文件夹管理</h1>
       <div class="folders-view__actions">
-        <el-button
+        <el-button v-ripple
           class="rescan-all-btn"
           @click="handleRescanAll"
           :disabled="folders.length === 0"
         >
           重新扫描全部
         </el-button>
-        <el-button class="add-folder-btn" type="primary" @click="handleAddFolder" :loading="adding" :disabled="!isElectron">
+        <el-button v-ripple class="add-folder-btn" type="primary" @click="handleAddFolder" :loading="adding" :disabled="!isElectron">
           <el-icon><Plus /></el-icon> 添加文件夹
         </el-button>
       </div>
@@ -56,10 +56,10 @@
           </div>
         </div>
         <div class="folder-card__actions">
-          <el-button text circle size="small" class="folder-rescan" @click="handleRescan(folder)" title="重新扫描">
+          <el-button v-ripple text circle size="small" class="folder-rescan" @click="handleRescan(folder)" title="重新扫描">
             <el-icon><Refresh /></el-icon>
           </el-button>
-          <el-button
+          <el-button v-ripple
             text
             circle
             size="small"
@@ -187,7 +187,7 @@ watch(() => libraryStore.foldersVersion, loadFolders)
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: 28px;
 }
-.folders-view__header h1 { font-size: 28px; font-weight: 700; margin: 0; letter-spacing: -0.3px; }
+.folders-view__header h1 { font-size: var(--fs-title); font-weight: var(--fw-bold); margin: 0; letter-spacing: -0.3px; }
 .folders-view__actions { display: flex; align-items: center; gap: 10px; }
 
 /* 「重新扫描全部」：描边按钮（与顶栏同规格）；与主操作同高保证一行对齐 */
@@ -201,25 +201,24 @@ watch(() => libraryStore.foldersVersion, loadFolders)
   --el-button-active-bg-color: var(--hover-bg-strong);
   --el-button-active-border-color: var(--border-color);
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
-.add-folder-btn { height: 34px; border-radius: 8px; }
+.add-folder-btn { height: 34px; border-radius: var(--radius-md); }
 
-.tip { font-size: 13px; color: var(--text-tertiary); margin: -16px 0 24px; }
+.tip { font-size: var(--fs-sm); color: var(--text-tertiary); margin: -16px 0 24px; }
 
 /* 统计 */
 .stats-row { margin-bottom: 20px; }
-.stats-text { font-size: 13px; color: var(--text-tertiary); }
+.stats-text { font-size: var(--fs-sm); color: var(--text-tertiary); }
 
 /* 加载 / 空状态 */
 .loading-state, .empty-state {
   display: flex; flex-direction: column; align-items: center;
   padding: 80px 0; color: var(--text-tertiary); gap: 12px;
 }
-.loading-icon { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.empty-state h2 { font-size: 18px; margin: 0; color: var(--text-secondary); }
-.empty-state p { font-size: 13px; margin: 0; }
+.loading-icon { animation: rotating 1s linear infinite; }
+.empty-state h2 { font-size: var(--fs-lg); margin: 0; color: var(--text-secondary); }
+.empty-state p { font-size: var(--fs-md); margin: 0; }
 
 /* 文件夹卡片 */
 .folder-list {
@@ -228,14 +227,14 @@ watch(() => libraryStore.foldersVersion, loadFolders)
 .folder-card {
   display: flex; align-items: center; gap: 14px;
   background: var(--bg-primary); border: 1px solid var(--border-color);
-  border-radius: 12px; padding: 14px 18px;
-  transition: border-color 0.15s;
+  border-radius: var(--radius-card); padding: 14px 18px;
+  transition: border-color var(--dur-fast) var(--ease-standard);
 }
 .folder-card:hover { border-color: var(--accent-color); }
 
 .folder-card__icon {
   display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; border-radius: 10px;
+  width: 44px; height: 44px; border-radius: var(--radius-sm);
   background: var(--accent-bg); color: var(--accent-color);
   flex-shrink: 0;
 }
@@ -244,12 +243,12 @@ watch(() => libraryStore.foldersVersion, loadFolders)
   display: flex; flex-direction: column; gap: 4px;
 }
 .folder-card__path {
-  font-size: 14px; font-weight: 600; color: var(--text-primary);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .folder-card__meta {
   display: flex; gap: 12px;
-  font-size: 12px; color: var(--text-tertiary);
+  font-size: var(--fs-xs); color: var(--text-tertiary);
 }
 .folder-card__actions {
   display: flex; gap: 2px; flex-shrink: 0;

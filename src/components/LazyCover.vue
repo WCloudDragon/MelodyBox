@@ -152,6 +152,6 @@ function onError() {
 </script>
 
 <style scoped>
-.lazy-cover { opacity: 0; transition: opacity 0.15s; }
+.lazy-cover { opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
 .lazy-cover.loaded { opacity: 1; }
 </style>

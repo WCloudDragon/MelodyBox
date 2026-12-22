@@ -339,20 +339,9 @@ function onPageAfterEnter() {
 
 // ==================== 主题色管理 ====================
 
-function hexToRgb(hex) {
-  const r = parseInt(hex.slice(1, 3), 16)
-  const g = parseInt(hex.slice(3, 5), 16)
-  const b = parseInt(hex.slice(5, 7), 16)
-  return { r, g, b }
-}
-
 function applyAccentColor(hex) {
-  const el = document.documentElement
-  el.style.setProperty('--accent-color', hex)
-  const { r, g, b } = hexToRgb(hex)
-  el.style.setProperty('--accent-bg', `rgba(${r}, ${g}, ${b}, 0.12)`)
-  el.style.setProperty('--accent-color-10', `rgba(${r}, ${g}, ${b}, 0.1)`)
-  el.style.setProperty('--accent-color-30', `rgba(${r}, ${g}, ${b}, 0.3)`)
+  // 其余变种（hover / 柔底 / 描边 / EP 派生色）由 global.css 的 color-mix 自动跟随
+  document.documentElement.style.setProperty('--accent-color', hex)
 }
 
 async function fetchAndApplySystemColor() {
@@ -517,7 +506,7 @@ onBeforeUnmount(() => {
   content-visibility: auto;
   background: var(--bg-secondary);
   /* absolute 即 positioned：页面过渡动画（page-enter/leave 的 absolute 化）以此为定位参考 */
-  transition: margin-left 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: margin-left var(--dur-page) var(--ease-standard);
 }
 .main-content.page-transitioning {
   overflow: hidden;
@@ -546,14 +535,14 @@ onBeforeUnmount(() => {
    scoped 编译后特异性 (0,2,0) 会压过本规则，导致动画期间页面保持 relative，
    top/left 沦为偏移（整体右移 32px、下移 24px）→ 过渡中错位、结束才复位 */
 .page-enter-active {
-  animation: page-enter 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-enter var(--dur-page) var(--ease-standard) both;
   position: absolute !important;
   top: calc(var(--content-top) - var(--enter-scroll, 0px));
   left: 32px;
   right: 32px;
 }
 .page-leave-active {
-  animation: page-leave 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-leave var(--dur-normal) var(--ease-standard) both;
   position: absolute !important;
   top: calc(var(--content-top) - var(--leave-scroll, 0px));
   left: 32px;
@@ -586,10 +575,10 @@ onBeforeUnmount(() => {
 
 /* 引导页进出：与普通页面切换同一套动画（整窗外壳切换，故不套用 .page-* 的定位规则） */
 .shell-enter-active {
-  animation: page-enter 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-enter var(--dur-page) var(--ease-standard) both;
 }
 .shell-leave-active {
-  animation: page-leave 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-leave var(--dur-normal) var(--ease-standard) both;
 }
 
 /* 页头 frost（模糊层）与 fade（透明度遮罩层）：两者同为 z:-1，fade 的 DOM 靠后
@@ -607,7 +596,7 @@ onBeforeUnmount(() => {
 /* 过渡动画中页面根参与合成动画，Chromium 会禁用后代 backdrop-filter 的采样
    （真模糊不可用，动画结束才恢复）。frost 垫一层玻璃底色近似磨砂观感，
    动画结束 class 移除、底色淡出，真模糊无缝接管 */
-.lph-frost { transition: background 0.25s ease; }
+.lph-frost { transition: background var(--dur-normal) var(--ease-standard); }
 .page-enter-active .lph-frost,
 .page-leave-active .lph-frost {
   background: var(--glass-bg);

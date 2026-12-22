@@ -130,7 +130,7 @@
               <div class="setting-row setting-row--accent">
                 <span class="setting-title">主题色</span>
                 <div class="accent-swatches">
-                  <button
+                  <button v-ripple
                     v-for="c in accentPresets"
                     :key="c"
                     class="accent-swatch"
@@ -601,7 +601,7 @@
             <span class="license-group__count">{{ group.items.length }}</span>
           </div>
           <div class="license-list">
-            <button
+            <button v-ripple
               v-for="item in group.items"
               :key="item.name"
               class="license-row"
@@ -1037,10 +1037,10 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 /* 二级页切换：与路由页同一套动画参数（进入 0.5s 放大淡入，离开 0.25s 缩小淡出）
    离开页脱离文档流叠在上层，进入页留在流内撑住高度，避免过渡期间滚动条抖动 */
 .settings-page-enter-active {
-  animation: page-enter 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-enter var(--dur-page) var(--ease-standard) both;
 }
 .settings-page-leave-active {
-  animation: page-leave 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0) both;
+  animation: page-leave var(--dur-normal) var(--ease-standard) both;
   position: absolute;
   top: 0;
   left: var(--page-pad-x, 12px);
@@ -1050,12 +1050,12 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 }
 
 /* ===== 一级菜单页 ===== */
-.settings-page > h1 { font-size: 28px; font-weight: 700; margin: 0 0 28px; letter-spacing: -0.3px; }
+.settings-page > h1 { font-size: var(--fs-title); font-weight: var(--fw-bold); margin: 0 0 28px; letter-spacing: -0.3px; }
 
 .menu-list {
   display: flex; flex-direction: column;
   background: var(--bg-primary);
-  border-radius: 14px; overflow: hidden;
+  border-radius: var(--radius-card); overflow: hidden;
   border: 1px solid var(--border-color);
   margin-bottom: 26px;
 }
@@ -1065,7 +1065,7 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   width: 100%; height: 48px; padding: 0 18px;
   background: transparent; border: none; color: inherit;
   cursor: pointer; text-align: left; font: inherit;
-  transition: background 0.18s ease;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .menu-item:hover { background: var(--hover-bg); }
 .menu-item:active { background: var(--hover-bg-strong); }
@@ -1076,8 +1076,8 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   width: 22px; height: 22px; flex-shrink: 0;
 }
 .menu-item__text { display: flex; flex-direction: column; gap: 3px; }
-.menu-item__title { font-size: 15px; font-weight: 400; line-height: 1.3; }
-.menu-item__arrow { opacity: 0.25; flex-shrink: 0; transition: opacity 0.15s; }
+.menu-item__title { font-size: var(--fs-md); font-weight: var(--fw-regular); line-height: 1.3; }
+.menu-item__arrow { opacity: 0.25; flex-shrink: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
 .menu-item:hover .menu-item__arrow { opacity: 0.45; }
 
 /* ===== 二级页：类目卡片（与开源项目页同一基准） ===== */
@@ -1085,18 +1085,18 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 .settings-group__title {
   display: flex; align-items: baseline; gap: 8px;
   margin-bottom: 10px; padding-left: 2px;
-  font-size: 13px; font-weight: 600; color: var(--text-tertiary);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-tertiary);
 }
 .settings-card {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 14px; overflow: hidden;
+  border-radius: var(--radius-card); overflow: hidden;
 }
 
 .setting-row {
   display: flex; align-items: center; justify-content: space-between;
   width: 100%; height: 48px; gap: 16px; padding: 0 18px;
-  transition: background 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .setting-row:hover { background: var(--hover-bg); }
 .setting-row--stack {
@@ -1109,7 +1109,7 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 }
 .setting-row--click {
   background: none; border: none; color: inherit; font: inherit;
-  text-align: left; cursor: pointer; transition: background 0.15s ease;
+  text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease-standard);
 }
 .setting-row--click:hover { background: var(--hover-bg-strong); }
 /* 开关交给整行处理，避免点开关时触发两次翻转 */
@@ -1119,8 +1119,8 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 }
 .setting-row__tail { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 
-.setting-title { font-size: 15px; font-weight: 400; color: var(--text-primary); }
-.setting-value { font-size: 13px; color: var(--text-tertiary); }
+.setting-title { font-size: var(--fs-md); font-weight: var(--fw-regular); color: var(--text-primary); }
+.setting-value { font-size: var(--fs-sm); color: var(--text-tertiary); }
 .setting-value--success { color: #22c55e; }
 
 .model-path-text {
@@ -1147,8 +1147,7 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.22s ease;
+  transition: grid-template-rows var(--dur-normal) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard);
 }
 .accent-collapse.is-open,
 .setting-collapse.is-open { grid-template-rows: 1fr; opacity: 1; }
@@ -1163,7 +1162,7 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   width: 24px; height: 24px;
   padding: 0; border: none; border-radius: 50%;
   cursor: pointer;
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-standard);
 }
 .accent-swatch:hover { transform: scale(1.1); }
 .accent-swatch.active {
@@ -1178,30 +1177,15 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   opacity: 0; cursor: pointer;
 }
 
-/* 滑块：粗轨道 + 白色圆形滑块（填充部分为主题色） */
-.setting-slider { width: 100%; }
-:deep(.setting-slider .el-slider__runway) {
-  height: 22px; margin: 0; border-radius: 999px;
-  background: var(--hover-bg-strong);
-}
-:deep(.setting-slider .el-slider__bar) {
-  height: 22px; border-radius: 999px;
-  background: var(--accent-color);
-}
-:deep(.setting-slider .el-slider__button-wrapper) { top: -7px; }
-:deep(.setting-slider .el-slider__button) {
-  width: 22px; height: 22px;
-  border: none; background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-}
+/* 滑块样式已统一到 global.css */
 
 /* ===== 恢复按钮 ===== */
 .reset-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 8px 16px; border-radius: 9px;
+  height: 34px; padding: 0 16px; border-radius: var(--radius-md);
   background: var(--hover-bg); border: 1px solid var(--border-color);
-  color: var(--text-secondary); font-size: 13px; font-weight: 500;
-  cursor: pointer; transition: all 0.15s ease;
+  color: var(--text-secondary); font-size: var(--fs-sm); font-weight: var(--fw-medium);
+  cursor: pointer; transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .reset-btn:hover {
   background: var(--hover-bg-strong);
@@ -1222,39 +1206,39 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 }
 .about-appname { text-align: center; }
 .about-appname__title {
-  display: block; font-size: 22px; font-weight: 700; letter-spacing: -0.3px;
+  display: block; font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: -0.3px;
 }
 .about-appname__version {
-  display: block; font-size: 13px; color: var(--text-tertiary); margin-top: 3px;
+  display: block; font-size: var(--fs-sm); color: var(--text-tertiary); margin-top: 3px;
 }
 
 /* ===== 开源许可页：不设外层内容区，每个类目独立成卡 ===== */
 .licenses-section { padding: 0 0 32px; }
 .licenses-hint {
   margin: 0 0 22px; padding-left: 2px;
-  font-size: 13px; font-weight: 600; line-height: 1.7;
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1.7;
   color: var(--text-tertiary);
 }
 .license-group { margin-bottom: 26px; }
 .license-group__title {
   display: flex; align-items: baseline; gap: 8px;
   margin-bottom: 10px; padding-left: 2px;
-  font-size: 13px; font-weight: 600; color: var(--text-tertiary);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-tertiary);
 }
 .license-group__count {
-  font-size: 11px; font-weight: 500; color: var(--text-tertiary); opacity: 0.65;
+  font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-tertiary); opacity: 0.65;
 }
 .license-list {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 14px; overflow: hidden;
+  border-radius: var(--radius-card); overflow: hidden;
 }
 .license-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   width: 100%; height: 48px; padding: 0 18px;
   background: none; border: none;
-  color: var(--text-secondary); font-size: 13px; text-align: left; cursor: pointer;
-  transition: background 0.15s ease;
+  color: var(--text-secondary); font-size: var(--fs-sm); text-align: left; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .license-row:hover { background: var(--hover-bg-strong); }
 .license-row__main { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -1262,19 +1246,19 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .license-row__license {
-  flex-shrink: 0; max-width: 190px; padding: 3px 8px; border-radius: 6px;
+  flex-shrink: 0; max-width: 190px; padding: 3px 8px; border-radius: var(--radius-xs);
   border: 1px solid var(--border-color); background: var(--bg-secondary);
-  font-size: 11px; line-height: 1.4; color: var(--text-tertiary);
+  font-size: var(--fs-xs); line-height: 1.4; color: var(--text-tertiary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .license-row__arrow {
-  font-size: 11px; color: var(--text-tertiary);
+  font-size: var(--fs-xs); color: var(--text-tertiary);
   opacity: 0; transform: translate(0, 0);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
 }
 .license-row:hover .license-row__arrow { opacity: 0.75; transform: translate(1px, -1px); }
 .licenses-foot {
   margin: 2px 0 0; padding-left: 2px;
-  font-size: 13px; font-weight: 600; color: var(--text-tertiary);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-tertiary);
 }
 </style>

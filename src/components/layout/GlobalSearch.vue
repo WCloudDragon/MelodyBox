@@ -11,11 +11,11 @@
         @focus="onOpen"
         @keydown="onKeydown"
       />
-      <button v-if="query" class="global-search__clear" title="清除" @mousedown.prevent @click="clearQuery">
+      <button v-ripple v-if="query" class="global-search__clear" title="清除" @mousedown.prevent @click="clearQuery">
         <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9.5 2.5L2.5 9.5M2.5 2.5l7 7"/></svg>
       </button>
       <!-- 跳转搜索结果页（与 Ctrl+Enter 同行为），仅有关键词时出现 -->
-      <button v-if="query.trim()" class="global-search__go" title="查看全部结果（Ctrl+Enter）" @mousedown.prevent @click="goSearchPage">
+      <button v-ripple v-if="query.trim()" class="global-search__go" title="查看全部结果（Ctrl+Enter）" @mousedown.prevent @click="goSearchPage">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10"/><path d="M9 4l4 4-4 4"/></svg>
       </button>
       <span v-if="!query" class="global-search__kbd">Ctrl K</span>
@@ -34,7 +34,7 @@
               <template v-if="groups.length">
                 <template v-for="g in groups" :key="g.type">
                   <div class="gs-group-label">{{ g.label }}</div>
-                  <button
+                  <button v-ripple
                     v-for="it in g.items"
                     :key="g.type + ':' + it.key"
                     class="gs-item"
@@ -65,12 +65,12 @@
               <template v-if="history.length">
                 <div class="gs-group-label gs-group-label--row">
                   <span>最近搜索</span>
-                  <button class="gs-clear-btn" @click="clearHistory">清除</button>
+                  <button v-ripple class="gs-clear-btn" @click="clearHistory">清除</button>
                 </div>
                 <div class="gs-tags">
                   <span v-for="(h, hi) in history" :key="'h-' + hi" class="gs-tag">
-                    <button class="gs-tag__text" @click="applyTag(h)">{{ h }}</button>
-                    <button class="gs-tag__del" title="删除" @click="removeHistory(hi)">
+                    <button v-ripple class="gs-tag__text" @click="applyTag(h)">{{ h }}</button>
+                    <button v-ripple class="gs-tag__del" title="删除" @click="removeHistory(hi)">
                       <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5L2.5 9.5M2.5 2.5l7 7"/></svg>
                     </button>
                   </span>
@@ -79,7 +79,7 @@
               <template v-if="hotItems.length">
                 <div class="gs-group-label">热门播放</div>
                 <div class="gs-tags">
-                  <button v-for="(t, ti) in hotItems" :key="'hot-' + ti" class="gs-tag__text gs-tag--btn" @click="applyTag(t)">
+                  <button v-ripple v-for="(t, ti) in hotItems" :key="'hot-' + ti" class="gs-tag__text gs-tag--btn" @click="applyTag(t)">
                     {{ t }}
                   </button>
                 </div>
@@ -436,11 +436,12 @@ onUnmounted(() => {
   width: 320px;
   height: 26px;
   padding: 0 8px 0 10px;
-  border-radius: 13px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border-color);
   background: rgba(0, 0, 0, 0.22);
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
+.global-search__box:hover { border-color: var(--border-hover); }
 .global-search__box.focused {
   border-color: var(--accent-color);
   background: rgba(0, 0, 0, 0.32);
@@ -456,7 +457,7 @@ onUnmounted(() => {
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .global-search__box input::placeholder { color: var(--text-tertiary); }
 .global-search__clear {
@@ -487,14 +488,14 @@ onUnmounted(() => {
   color: var(--text-tertiary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s;
+  transition: color var(--dur-fast) var(--ease-standard);
 }
 .global-search__go:hover { color: var(--accent-color); }
 .global-search__kbd {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--text-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 5px;
   letter-spacing: 0.5px;
   flex-shrink: 0;
@@ -509,7 +510,7 @@ onUnmounted(() => {
   transform: translateX(-50%);
   width: 480px;
   max-width: calc(100vw - 40px);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--glass-bg-strong, rgba(30, 30, 38, 0.92));
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -521,17 +522,14 @@ onUnmounted(() => {
   transform-origin: top center;
 }
 /* 面板开合：模糊渐隐渐显 + 缩放（与全局右键菜单同语言）。
-   入：从略小尺寸（0.88）生长到位——顶边锚定搜索框下方，从源头"长出来"；
+   入：从略小尺寸（0.88）弹性放大回弹到位——顶边锚定搜索框下方，从源头"长出来"；
    出：反向缩回搜索框。锚顶边 + 缩小态不产生上溢，顶边全程稳定不裁切 */
 .gs-panel-enter-active {
-  transition: opacity 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  animation: gs-panel-pop var(--dur-pop) var(--ease-spring);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard);
 }
 .gs-panel-leave-active {
-  transition: opacity 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .gs-panel-enter-from {
   opacity: 0;
@@ -543,16 +541,18 @@ onUnmounted(() => {
   filter: blur(10px);
   transform: translateX(-50%) scale(0.88);
 }
+@keyframes gs-panel-pop {
+  0% { transform: translateX(-50%) scale(0.88); }
+  100% { transform: translateX(-50%) scale(1); }
+}
 
 /* 内容切换（关键词/空态变化）：模糊渐隐 → 模糊渐显（out-in 串行）。
    打字高频触发，节奏比开合稍快以免跟不上输入 */
 .gs-content-enter-active {
-  transition: opacity 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity 0.2s var(--ease-standard), filter 0.2s var(--ease-standard);
 }
 .gs-content-leave-active {
-  transition: opacity 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-fast) var(--ease-standard), filter var(--dur-fast) var(--ease-standard);
 }
 .gs-content-enter-from, .gs-content-leave-to {
   opacity: 0;
@@ -563,17 +563,17 @@ onUnmounted(() => {
 .global-search__scroll {
   overflow-y: auto;
   overflow-x: hidden;
-  transition: height 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: height var(--dur-normal) var(--ease-standard);
 }
 .global-search__scroll-inner { padding: 6px; }
 .global-search__scroll::-webkit-scrollbar { width: 6px; }
 .global-search__scroll::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
 
 .gs-group-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   padding: 6px 10px 4px;
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
 }
 .gs-group-label--row {
   display: flex;
@@ -584,10 +584,10 @@ onUnmounted(() => {
   border: none;
   background: none;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: pointer;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-full);
 }
 .gs-clear-btn:hover { color: var(--text-primary); background: var(--hover-bg); }
 
@@ -598,12 +598,12 @@ onUnmounted(() => {
   width: 100%;
   padding: 6px 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .gs-item:hover, .gs-item.active { background: var(--hover-bg); }
 .gs-item.active { background: var(--accent-bg); }
@@ -611,7 +611,7 @@ onUnmounted(() => {
 .gs-item__media {
   width: 34px;
   height: 34px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   flex-shrink: 0;
   background: var(--bg-tertiary);
@@ -631,14 +631,14 @@ onUnmounted(() => {
   gap: 1px;
 }
 .gs-item__title {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .gs-item__sub {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   line-height: 1.3;
   white-space: nowrap;
@@ -646,14 +646,14 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 .gs-item__meta {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
 .gs-item__title :deep(mark) {
   background: transparent;
   color: var(--accent-color);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .gs-tags {
@@ -671,11 +671,11 @@ onUnmounted(() => {
   border: none;
   background: var(--hover-bg);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   padding: 5px 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-full);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .gs-tag__text:hover { background: var(--hover-bg-strong); color: var(--text-primary); }
 .gs-tag--btn { display: inline-flex; }
@@ -702,8 +702,8 @@ onUnmounted(() => {
   text-align: center;
   color: var(--text-tertiary);
 }
-.gs-empty__title { font-size: 13px; margin: 0 0 6px; }
-.gs-empty__hint { font-size: 12px; margin: 0; }
+.gs-empty__title { font-size: var(--fs-sm); margin: 0 0 6px; }
+.gs-empty__hint { font-size: var(--fs-xs); margin: 0; }
 
 .global-search__footer {
   display: flex;
@@ -711,7 +711,7 @@ onUnmounted(() => {
   justify-content: space-between;
   padding: 7px 14px;
   border-top: 1px solid var(--border-color);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   background: var(--bg-secondary);
 }

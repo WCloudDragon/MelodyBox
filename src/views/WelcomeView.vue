@@ -55,7 +55,7 @@
                 <div class="accent">
                   <div class="accent__title">主题色</div>
                   <div class="accent__row">
-                    <button
+                    <button v-ripple
                       v-for="c in ACCENT_PRESETS"
                       :key="c"
                       class="swatch"
@@ -111,7 +111,7 @@
     </Transition>
 
     <div class="welcome__dots">
-      <button
+      <button v-ripple
           v-for="i in 3"
           :key="i"
           class="dot"
@@ -255,8 +255,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   background: radial-gradient(720px 420px at 50% 0%, var(--accent-bg), transparent 70%);
   /* 内层高亮光核 + 外层扩散光晕，让顶部光效更明显 */
   background:
-    radial-gradient(460px 240px at 50% -4%, color-mix(in srgb, var(--accent-color) 30%, transparent), transparent 70%),
-    radial-gradient(900px 430px at 50% 0%, color-mix(in srgb, var(--accent-color) 15%, transparent), transparent 72%);
+    radial-gradient(460px 240px at 50% -4%, var(--accent-border), transparent 70%),
+    radial-gradient(900px 430px at 50% 0%, var(--accent-bg), transparent 72%);
 }
 
 .welcome__skip {
@@ -267,12 +267,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   height: 30px;
   padding: 0 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .welcome__skip:hover { background: var(--hover-bg); color: var(--text-primary); }
 
@@ -295,13 +295,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .welcome__title {
   margin: 22px 0 8px;
   font-size: 30px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: -0.5px;
   color: var(--text-primary);
 }
 .welcome__desc {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
 }
 
@@ -312,7 +312,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 .welcome__features li::before {
@@ -335,25 +335,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .welcome-btn {
   height: 40px;
   padding: 0 22px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .welcome-btn:hover { background: var(--hover-bg-strong); }
-.welcome-btn:disabled { opacity: 0.5; cursor: default; }
+.welcome-btn:disabled { opacity: 0.45; cursor: default; }
 .welcome-btn--primary {
   background: var(--accent-color);
   border-color: var(--accent-color);
   color: #fff;
 }
 .welcome-btn--primary:hover {
-  background: color-mix(in srgb, var(--accent-color) 88%, #fff);
-  border-color: color-mix(in srgb, var(--accent-color) 88%, #fff);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* ---- 主题模式卡片 ---- */
@@ -370,18 +370,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   gap: 10px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-color);
   background: var(--hover-bg);
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .mode-card:hover { background: var(--hover-bg-strong); }
 .mode-card.active { border-color: var(--accent-color); background: var(--accent-bg); }
 .mode-card__preview {
   width: 100%;
   height: 74px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   /* 不描边：描边会在浅/深色分界处形成多余的边缘色 */
   border: none;
   overflow: hidden;
@@ -401,16 +401,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .mode-card__bar {
   height: 8px;
   width: 42%;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent-color);
 }
 .mode-card__line {
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: rgba(128, 128, 128, 0.28);
 }
 .mode-card__line--short { width: 62%; }
-.mode-card__label { font-size: 13px; color: var(--text-secondary); }
+.mode-card__label { font-size: var(--fs-sm); color: var(--text-secondary); }
 .mode-card.active .mode-card__label { color: var(--text-primary); }
 
 /* ---- 主题色 ---- */
@@ -436,15 +436,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   content: '';
   position: absolute;
   inset: 0 -10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   pointer-events: none;
-  transition: background 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .sys-accent:hover::before { background: var(--hover-bg); }
 /* 整行负责切换，开关本体不接收点击，避免翻转两次 */
 .sys-accent :deep(.el-switch) { pointer-events: none; }
-.sys-accent__label { font-size: 13px; color: var(--text-secondary); }
+.sys-accent__label { font-size: var(--fs-sm); color: var(--text-secondary); }
 
 /* 跟随系统时色板整块收起（grid-template-rows 0fr ↔ 1fr 高度动画） */
 .accent-collapse {
@@ -452,8 +452,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              opacity 0.22s ease;
+  transition: grid-template-rows var(--dur-normal) var(--ease-standard), opacity var(--dur-fast) var(--ease-standard);
 }
 .accent-collapse.is-open { grid-template-rows: 1fr; opacity: 1; }
 .accent-collapse__inner {
@@ -468,7 +467,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   width: 100%;
 }
 .accent__title {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
   text-align: center;
   margin-bottom: 10px;
@@ -487,7 +486,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   border-radius: 50%;
   border: none;
   cursor: pointer;
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-standard);
 }
 .swatch:hover { transform: scale(1.08); }
 .swatch.active {
@@ -516,7 +515,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   justify-content: space-between;
   gap: 16px;
   padding: 16px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-color);
   background: var(--hover-bg);
 }
@@ -527,11 +526,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   text-align: left;
   min-width: 0;
 }
-.import-card__label { font-size: 13px; color: var(--text-tertiary); }
-.import-card__value { font-size: 14px; color: var(--text-primary); }
+.import-card__label { font-size: var(--fs-sm); color: var(--text-tertiary); }
+.import-card__value { font-size: var(--fs-sm); color: var(--text-primary); }
 .welcome__hint {
   margin: 14px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
 
@@ -550,16 +549,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   border-radius: 50%;
   background: var(--border-color);
   cursor: pointer;
-  transition: background 0.2s ease, width 0.2s ease;
+  transition: background var(--dur-fast) var(--ease-standard), width var(--dur-fast) var(--ease-standard);
 }
-.dot.active { width: 18px; border-radius: 4px; background: var(--accent-color); }
+.dot.active { width: 18px; border-radius: var(--radius-xs); background: var(--accent-color); }
 
 /* ---- 步骤切换（方向感知）：前进从右滑入、后退从左滑入 ---- */
 .step-forward-enter-active,
 .step-forward-leave-active,
 .step-back-enter-active,
 .step-back-leave-active {
-  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .step-forward-enter-from { opacity: 0; transform: translateX(26px); }
 .step-forward-leave-to { opacity: 0; transform: translateX(-26px); }

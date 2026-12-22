@@ -49,9 +49,9 @@
         </span>
         <span class="col-time">{{ formatDuration(track.duration) }}</span>
         <span v-if="multiSelectMode" class="col-action">
-          <el-checkbox
+          <AppCheckbox
             :model-value="selectedPaths?.has(track.path)"
-            @change="$emit('toggleSelect', track)"
+            @update:model-value="$emit('toggleSelect', track)"
           />
         </span>
       </div>
@@ -63,6 +63,7 @@
 import { ref, computed } from 'vue'
 import { formatDuration, qualityClass } from '@/utils/format'
 import LazyCover from '@/components/LazyCover.vue'
+import AppCheckbox from '@/components/AppCheckbox.vue'
 
 defineOptions({ name: 'TrackTable' })
 
@@ -125,7 +126,7 @@ defineExpose({ scrollToTop, bodyRef })
   padding: 40px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 
 .track-row {
@@ -134,8 +135,8 @@ defineExpose({ scrollToTop, bodyRef })
   /* 与音乐库页同规格：内容落 --page-pad-x 基准线 */
   padding: 0 var(--page-pad-x, 12px);
   height: 64px;
-  border-radius: 6px;
-  transition: background 0.15s;
+  border-radius: var(--radius-sm);
+  transition: background var(--dur-fast) var(--ease-standard);
   cursor: default;
   content-visibility: auto;
   contain-intrinsic-size: 64px;
@@ -166,9 +167,9 @@ defineExpose({ scrollToTop, bodyRef })
   position: relative;
 }
 .col-index .index-num {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .col-index .play-icon {
   position: absolute;
@@ -179,7 +180,7 @@ defineExpose({ scrollToTop, bodyRef })
   color: var(--accent-color);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .track-row:hover .col-index .index-num,
 .track-row--ctx-active .col-index .index-num {
@@ -206,7 +207,7 @@ defineExpose({ scrollToTop, bodyRef })
   overflow: hidden;
 }
 .col-title__name {
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -218,14 +219,14 @@ defineExpose({ scrollToTop, bodyRef })
   text-overflow: ellipsis;
 }
 .col-title__artist {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
 }
-.col-title__sep { font-size: 12px; color: var(--text-tertiary); }
+.col-title__sep { font-size: var(--fs-xs); color: var(--text-tertiary); }
 .row-cover {
   width: 44px;
   height: 44px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -239,7 +240,7 @@ defineExpose({ scrollToTop, bodyRef })
 
 /* 专辑列 */
 .col-album {
-  font-size: 14px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -260,7 +261,7 @@ defineExpose({ scrollToTop, bodyRef })
 .col-time {
   width: 60px;
   text-align: right;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }

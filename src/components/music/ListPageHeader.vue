@@ -1,7 +1,7 @@
 <template>
   <div class="list-page-header" ref="headerEl" :class="{ 'fog-on': fogOn, 'title-follows-fog': fogTitle }">
     <!-- 返回按钮（下钻页）：置于标题左侧，标题随 flex 自然右移；顶层页不渲染保持现状 -->
-    <button v-if="showBack" class="lph-btn lph-btn--back" title="返回" @click="onBack">
+    <button v-ripple v-if="showBack" class="lph-btn lph-btn--back" title="返回" @click="onBack">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <line x1="20" y1="12" x2="4" y2="12"/>
         <polyline points="8.5 16.5 4 12 8.5 7.5"/>
@@ -15,7 +15,7 @@
     <slot />
 
     <!-- 播放模式：左键以当前模式一键起播本列表，右键菜单切换模式（复用全局右键菜单样式/动效/防出屏） -->
-    <button
+    <button v-ripple
       v-if="showPlayMode && listTracks && listTracks.length"
       class="lph-btn lph-btn--playmode"
       :title="`以${playModeLabel}模式播放本列表（右键切换模式）`"
@@ -27,22 +27,22 @@
     </button>
 
     <!-- 排序 -->
-    <button v-if="showSort" class="lph-btn" :class="{ active: sortOpen }" title="排序" @click.stop="toggleSort($event)">
+    <button v-ripple v-if="showSort" class="lph-btn" :class="{ active: sortOpen }" title="排序" @click.stop="toggleSort($event)">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2v9H2l3 3 3-3H6V2H4zm8 0h-2v12h-2l3 3 3-3h-2V2z"/></svg>
     </button>
 
     <!-- 筛选 -->
-    <button v-if="showFilter" class="lph-btn" :class="{ active: filterOpen }" title="筛选" @click.stop="toggleFilter($event)">
+    <button v-ripple v-if="showFilter" class="lph-btn" :class="{ active: filterOpen }" title="筛选" @click.stop="toggleFilter($event)">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14l-5.5 7v4.5L6.5 14V9L1 2z"/></svg>
     </button>
 
     <!-- 多选 -->
-    <button v-if="showMultiSelect" class="lph-btn" :class="{ active: multiSelectActive }" :title="multiSelectActive ? '退出多选' : '多选'" @click="$emit('toggleMultiSelect')">
+    <button v-ripple v-if="showMultiSelect" class="lph-btn" :class="{ active: multiSelectActive }" :title="multiSelectActive ? '退出多选' : '多选'" @click="$emit('toggleMultiSelect')">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3l1.5 1.5L7 1.5"/><rect x="2" y="5" width="11" height="11" rx="2"/></svg>
     </button>
 
     <!-- 视图切换 -->
-    <button v-if="showViewSwitch" class="lph-btn" :title="viewMode === 'grid' ? '列表视图' : '网格视图'" @click="$emit('viewChange', viewMode === 'grid' ? 'list' : 'grid')">
+    <button v-ripple v-if="showViewSwitch" class="lph-btn" :title="viewMode === 'grid' ? '列表视图' : '网格视图'" @click="$emit('viewChange', viewMode === 'grid' ? 'list' : 'grid')">
       <svg v-if="viewMode === 'grid'" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h5v5H2V2zm7 0h5v5H9V2zM2 9h5v5H2V9zm7 0h5v5H9V9z"/></svg>
       <svg v-else width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3h12v1H2V3zm0 5h12v1H2V8zm0 5h12v1H2v-1z"/></svg>
     </button>
@@ -327,7 +327,7 @@ function _buildFrost() {
     pointerEvents: 'none',
     // 雾随滚动显隐：顶部隐藏，下滚淡入（fogOn watch 切换 opacity）
     opacity: fogOn.value ? '1' : '0',
-    transition: 'opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0), background 0.25s ease',
+    transition: 'opacity var(--dur-normal) var(--ease-standard), background var(--dur-normal) var(--ease-standard)',
     // 模糊半径对齐侧边栏/播放队列的 --glass-blur（24px saturate）；
     // 无底色：加 background 会产生色差（浅色主题尤其明显），保持纯模糊
     backdropFilter: 'var(--glass-blur)',
@@ -352,7 +352,7 @@ function _buildFrost() {
     zIndex: '-1',
     pointerEvents: 'none',
     opacity: fogOn.value ? '1' : '0',
-    transition: 'opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0)'
+    transition: 'opacity var(--dur-normal) var(--ease-standard)'
   })
   headerEl.value.appendChild(_fadeEl)
   _syncFrost()
@@ -427,19 +427,19 @@ onBeforeUnmount(() => {
 }
 .list-page-header__title {
   /* 字号对齐文件夹页标题（28px），各页面标题栏视觉统一 */
-  font-size: 28px; font-weight: 700; margin: 0; white-space: nowrap;
+  font-size: var(--fs-title); font-weight: var(--fw-bold); margin: 0; white-space: nowrap;
   letter-spacing: -0.3px; line-height: 1.2;
   /* 双击回顶：避免双击选中标题文字 */
   user-select: none;
 }
-.list-page-header__count { font-size: 13px; color: var(--text-tertiary); }
+.list-page-header__count { font-size: var(--fs-xs); color: var(--text-tertiary); }
 /* 标题/计数随雾显隐（fog-title 页面）：顶部隐藏（标题由内容区 page-content-title 承载），
    下滚后随雾同步淡入；未开启 fog-title 的页面标题常显不受影响 */
 .list-page-header.title-follows-fog .list-page-header__title,
 .list-page-header.title-follows-fog .list-page-header__count {
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0), transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .list-page-header.title-follows-fog.fog-on .list-page-header__title,
 .list-page-header.title-follows-fog.fog-on .list-page-header__count {
@@ -455,17 +455,17 @@ onBeforeUnmount(() => {
   height: 34px;
   padding: 0 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .lph-btn:hover { background: var(--hover-bg-strong); color: var(--text-primary); }
 .lph-btn.active { background: var(--accent-bg); color: var(--accent-color); }
 .lph-btn--playmode {
   border: 1px solid var(--border-color);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 /* 返回按钮：纯箭头，无背景块；hover 仅让箭头提亮/变淡，不出现底色 */
 .lph-btn--back {
@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
   padding: 0;
   justify-content: center;
   color: var(--text-primary);
-  transition: color 0.2s;
+  transition: color var(--dur-fast) var(--ease-standard);
 }
 .lph-btn--back:hover {
   background: transparent;
@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
   right: 58px;
   min-width: 160px;
   padding: 4px 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--glass-bg-strong, rgba(30, 30, 38, 0.92));
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -502,9 +502,8 @@ onBeforeUnmount(() => {
 }
 /* 开闭动画：与右键菜单 ctx-menu-blur 同配方（弹性回弹入场 + 模糊缩小离场） */
 .lph-panel-enter-active {
-  animation: lph-panel-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transition: opacity 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  animation: lph-panel-pop var(--dur-pop) var(--ease-spring);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard);
 }
 .lph-panel-enter-from {
   opacity: 0;
@@ -516,9 +515,7 @@ onBeforeUnmount(() => {
   100% { transform: scale(1); }
 }
 .lph-panel-leave-active {
-  transition: opacity 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              filter 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0),
-              transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity var(--dur-normal) var(--ease-standard), filter var(--dur-normal) var(--ease-standard), transform var(--dur-normal) var(--ease-standard);
 }
 .lph-panel-leave-to {
   opacity: 0;
@@ -529,7 +526,7 @@ onBeforeUnmount(() => {
 .lph-panel__group { padding: 2px 0 4px; }
 .lph-panel__group + .lph-panel__group { border-top: 1px solid var(--border-color); }
 .lph-panel__options { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 6px; }
-.lph-panel__title { font-size: 11px; color: var(--text-tertiary); padding: 6px 16px 2px; letter-spacing: 1px; }
+.lph-panel__title { font-size: var(--fs-xs); color: var(--text-tertiary); padding: 6px 16px 2px; letter-spacing: 1px; }
 .lph-panel__item {
   display: flex;
   width: 100%;
@@ -540,7 +537,7 @@ onBeforeUnmount(() => {
   border-radius: 0;
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -549,7 +546,7 @@ onBeforeUnmount(() => {
 .lph-panel__arrow { color: var(--accent-color); }
 .lph-panel__divider { height: 1px; background: var(--border-color); margin: 4px 0; }
 .lph-panel__opt {
-  width: auto; padding: 5px 10px; border-radius: 8px;
+  width: auto; padding: 5px 10px; border-radius: var(--radius-full);
   color: var(--text-secondary);
 }
 .lph-panel__opt:hover { background: var(--hover-bg-strong); }

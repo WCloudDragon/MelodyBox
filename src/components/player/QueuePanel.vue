@@ -7,7 +7,7 @@
             <span class="queue-card__title">播放列表</span>
             <span class="queue-card__count">{{ queue.length }} 首</span>
             <div class="queue-card__actions">
-              <el-button size="small" text @click="player.clearQueue">清空</el-button>
+              <el-button v-ripple size="small" text @click="player.clearQueue">清空</el-button>
               <button class="queue-close" v-ripple @click="$emit('close')">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
@@ -238,7 +238,7 @@ function onPanelEnter() {
     var(--glass-bg-strong);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--glass-border);
   display: flex; flex-direction: column;
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
@@ -250,12 +250,12 @@ function onPanelEnter() {
   border-bottom: 1px solid var(--border-color);
   user-select: none;
 }
-.queue-card__title { font-size: 15px; font-weight: 600; }
-.queue-card__count { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+.queue-card__title { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.queue-card__count { font-size: var(--fs-xs); color: var(--text-secondary); font-weight: var(--fw-regular); }
 .queue-card__actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .queue-close {
   background: none; border: none; color: var(--text-tertiary);
-  cursor: pointer; padding: 4px; border-radius: 4px;
+  cursor: pointer; padding: 4px; border-radius: var(--radius-xs);
   display: flex;
 }
 .queue-close:hover { color: var(--text-primary); background: var(--hover-bg-strong); }
@@ -265,17 +265,17 @@ function onPanelEnter() {
   padding: 4px 12px;
 }
 .queue-card__list::-webkit-scrollbar { width: 4px; }
-.queue-card__list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 2px; }
+.queue-card__list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
 /* 拖拽中：列表项平滑“让位” */
 .queue-card__list.queue-dragging .queue-item {
-  transition: background 0.15s, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: background var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
 }
 
 .queue-item {
   display: flex; align-items: center; gap: 10px;
-  padding: 8px; border-radius: 8px;
+  padding: 8px; border-radius: var(--radius-sm);
   height: 56px; box-sizing: border-box; flex-shrink: 0;
-  cursor: pointer; transition: background 0.15s;
+  cursor: pointer; transition: background var(--dur-fast) var(--ease-standard);
 }
 .queue-item:hover { background: var(--hover-bg); }
 .queue-item.active {
@@ -284,7 +284,7 @@ function onPanelEnter() {
 .queue-item.active .queue-item__title { color: var(--accent-color); }
 .queue-item__index {
   width: 24px; text-align: center;
-  font-size: 12px; color: var(--text-secondary);
+  font-size: var(--fs-xs); color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -305,7 +305,7 @@ function onPanelEnter() {
   50% { height: 16px; }
 }
 .queue-item__cover {
-  width: 40px; height: 40px; border-radius: 6px;
+  width: 40px; height: 40px; border-radius: var(--radius-sm);
   object-fit: cover; flex-shrink: 0;
 }
 .queue-item__cover--empty {
@@ -315,16 +315,16 @@ function onPanelEnter() {
 }
 .queue-item__info { flex: 1; min-width: 0; }
 .queue-item__title {
-  font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   display: flex; align-items: center; gap: 4px;
 }
 .queue-item__artist {
-  font-size: 11px; color: var(--text-secondary);
+  font-size: var(--fs-xs); color: var(--text-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   margin-top: 2px;
 }
 .queue-item__time {
-  font-size: 11px; color: var(--text-secondary);
+  font-size: var(--fs-xs); color: var(--text-secondary);
   font-variant-numeric: tabular-nums; flex-shrink: 0;
 }
 
@@ -335,17 +335,17 @@ function onPanelEnter() {
   display: flex;
   align-items: center;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .queue-item__drag:active { cursor: grabbing; }
 .queue-item:hover .queue-item__drag { opacity: 1; }
 
 .queue-item__insert {
   background: none; border: none; color: var(--text-secondary);
-  cursor: pointer; padding: 4px; border-radius: 4px;
+  cursor: pointer; padding: 4px; border-radius: var(--radius-xs);
   display: flex; align-items: center;
   flex-shrink: 0;
-  opacity: 0; transition: opacity 0.15s;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .queue-item:hover .queue-item__insert { opacity: 1; }
 .queue-item__insert:hover { background: var(--hover-bg-strong); color: var(--accent-color); }
@@ -354,8 +354,8 @@ function onPanelEnter() {
 
 .queue-item__remove {
   background: none; border: none; color: var(--text-tertiary);
-  cursor: pointer; padding: 4px; border-radius: 4px;
-  opacity: 0; transition: opacity 0.15s;
+  cursor: pointer; padding: 4px; border-radius: var(--radius-xs);
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard);
   flex-shrink: 0;
 }
 .queue-item:hover .queue-item__remove { opacity: 1; }
@@ -363,7 +363,7 @@ function onPanelEnter() {
 
 .queue-empty {
   text-align: center; padding: 40px;
-  color: var(--text-tertiary); font-size: 14px;
+  color: var(--text-tertiary); font-size: var(--fs-sm);
 }
 
 /* 拖拽悬浮幽灵：跟随鼠标的整行缩略 */
@@ -377,16 +377,16 @@ function onPanelEnter() {
   gap: 8px;
   max-width: 300px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .queue-drag-ghost__cover {
-  width: 28px; height: 28px; border-radius: 4px; object-fit: cover; flex-shrink: 0;
+  width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0;
 }
 .queue-drag-ghost__title {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -395,10 +395,10 @@ function onPanelEnter() {
 /* ===== 动画 ===== */
 /* 玻璃壳用 right 做布局位移，不碰 transform，backdrop-filter 全程有效 */
 .queue-drawer-enter-active .queue-card {
-  animation: qd-slide-in-right 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0) forwards;
+  animation: qd-slide-in-right var(--dur-slower) var(--ease-standard) forwards;
 }
 .queue-drawer-leave-active .queue-card {
-  animation: qd-slide-out-right 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.0) forwards;
+  animation: qd-slide-out-right var(--dur-slower) var(--ease-standard) forwards;
 }
 
 @keyframes qd-slide-in-right {

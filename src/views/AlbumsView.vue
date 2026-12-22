@@ -175,22 +175,6 @@ function playAlbum(album) {
   top: 0; left: 0; right: 0;
   z-index: 20;
 }
-.albums-view__header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 24px;
-}
-.albums-view__header h1 {
-  font-size: 28px;
-  font-weight: 700;
-  margin: 0;
-}
-.albums-view__count {
-  font-size: 14px;
-  color: var(--text-tertiary);
-}
-
 /* 空状态 */
 .empty-state {
   text-align: center;
@@ -199,10 +183,10 @@ function playAlbum(album) {
 }
 .empty-state p {
   margin: 16px 0 0;
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 .empty-sub {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-tertiary);
   opacity: 0.7;
 }
@@ -256,10 +240,10 @@ function playAlbum(album) {
   min-width: 150px;
   max-width: 100%;
   padding: 16px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   text-align: center;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .album-card--phantom {
   visibility: hidden;
@@ -273,7 +257,7 @@ function playAlbum(album) {
   position: relative;
   width: min(140px, 100%);
   height: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   margin: 0 auto;
   aspect-ratio: 1;
@@ -302,7 +286,7 @@ function playAlbum(album) {
   justify-content: center;
   color: #fff;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .album-card:hover .cover-overlay {
   opacity: 1;
@@ -319,8 +303,8 @@ function playAlbum(album) {
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-primary);
   margin-bottom: 4px;
   text-align: left;
@@ -334,7 +318,7 @@ function playAlbum(album) {
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   margin-bottom: 4px;
   text-align: left;
@@ -344,7 +328,7 @@ function playAlbum(album) {
   vertical-align: top;
 }
 .album-card__count {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
 }
 .truncate {

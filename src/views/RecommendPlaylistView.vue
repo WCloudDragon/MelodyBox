@@ -22,7 +22,7 @@
         <p>{{ tracks.length }} 首推荐歌曲</p>
         <!-- 操作按钮在信息列内：靠左下贴底、横向排布 -->
         <div class="recommend-header__actions">
-          <el-button type="primary" @click="playAll" :disabled="tracks.length === 0">
+          <el-button v-ripple type="primary" @click="playAll" :disabled="tracks.length === 0">
             播放全部
           </el-button>
         </div>
@@ -260,7 +260,7 @@ watch(() => route.fullPath, fetchRecommendations, { immediate: true })
   padding-left: var(--page-pad-x, 12px);
 }
 .recommend-header__cover {
-  width: 200px; height: 200px; border-radius: 12px;
+  width: 200px; height: 200px; border-radius: var(--radius-lg);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; box-shadow: 0 8px 32px rgba(0,0,0,0.3);
   overflow: hidden;
@@ -269,15 +269,15 @@ watch(() => route.fullPath, fetchRecommendations, { immediate: true })
 }
 .recommend-header__cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .recommend-header__info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.recommend-header__info p { color: var(--text-tertiary); margin: 0 0 2px; font-size: 14px; }
+.recommend-header__info p { color: var(--text-tertiary); margin: 0 0 2px; font-size: var(--fs-sm); }
 /* 操作按钮：靠左下、横向排布 */
 .recommend-header__actions { margin-top: auto; display: flex; gap: 8px; flex-shrink: 0; }
 
 .loading-hint {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 80px 0; color: var(--text-tertiary); font-size: 13px;
+  padding: 80px 0; color: var(--text-tertiary); font-size: var(--fs-sm);
 }
 .empty-state { text-align: center; padding: 80px 0; color: var(--text-tertiary); }
-.empty-state p { font-size: 15px; margin: 12px 0; }
-.hint { font-size: 13px !important; color: var(--text-tertiary); }
+.empty-state p { font-size: var(--fs-md); margin: 12px 0; }
+.hint { font-size: var(--fs-sm); color: var(--text-tertiary); }
 </style>
