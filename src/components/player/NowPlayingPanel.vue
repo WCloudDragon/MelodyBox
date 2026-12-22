@@ -1909,13 +1909,28 @@ onBeforeUnmount(() => {
   max-width: var(--lyrics-trans-ch-limit);
 }
 .lyric-line.active .lyric-line__bg { color: rgba(255,255,255,0.42); }
-/* 显隐过渡：高度折叠 + 淡入淡出，避免下方歌词瞬移（与三点提示同思路） */
+/* 显隐过渡：高度折叠 + 放大回弹 + 模糊收拢（曲线与全局过渡一致） */
 .lyric-bg-enter-active, .lyric-bg-leave-active {
-  transition: opacity 0.22s ease, max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
+  transition: opacity 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.0),
+              filter 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
+              transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0),
+              max-height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.0);
   overflow: hidden;
+  transform-origin: left top;
 }
-.lyric-bg-enter-from, .lyric-bg-leave-to { opacity: 0; max-height: 0; }
-.lyric-bg-enter-to, .lyric-bg-leave-from { opacity: 1; max-height: 3em; }
+/* 对唱行靠右：缩放锚点跟随对齐方向，避免文字从左侧“飘”进来 */
+.lyric-line--right .lyric-bg-enter-active,
+.lyric-line--right .lyric-bg-leave-active { transform-origin: right top; }
+.lyric-bg-enter-from, .lyric-bg-leave-to {
+  opacity: 0; max-height: 0;
+  transform: scale(0.8);
+  filter: blur(6px);
+}
+.lyric-bg-enter-to, .lyric-bg-leave-from {
+  opacity: 1; max-height: 3em;
+  transform: scale(1);
+  filter: blur(0);
+}
 
 .lyric-line.active .lyric-line__original {
   color: #fff; font-size: var(--lyrics-active-original, 24px); font-weight: var(--lyrics-weight, 700);
