@@ -3,8 +3,19 @@
     <!-- 极简模式（首次引导）：隐藏左上角品牌，仅保留拖拽区与右侧窗控 -->
     <div v-if="!minimal" class="title-bar__brand">
       <img class="title-bar__icon" :src="appIcon" width="16" height="16" alt="" draggable="false" />
-      <span class="title-bar__name">MelodyBox</span>
+      <span class="title-bar__name" :class="{ 'is-hidden': sidebarHidden }">MelodyBox</span>
     </div>
+    <button
+      v-if="!minimal"
+      class="title-btn title-btn--sidebar"
+      :class="{ 'is-hidden': sidebarHidden }"
+      v-ripple
+      :title="sidebarHidden ? '取消隐藏侧边栏' : '隐藏侧边栏'"
+      @click="$emit('toggleSidebar')"
+      @dblclick.stop
+    >
+      <el-icon :size="15"><component :is="sidebarHidden ? DArrowRight : DArrowLeft" /></el-icon>
+    </button>
     <div class="title-bar__drag"></div>
     <!-- 全局搜索（no-drag；沉浸态与首次引导隐藏，全屏歌词模式保留）。
          绝对定位窗口真居中：flex 两侧 drag 均分会被品牌区宽度挤偏，
@@ -57,6 +68,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { DArrowLeft, DArrowRight } from '@element-plus/icons-vue'
 import GlobalSearch from './GlobalSearch.vue'
 import appIcon from '@/assets/app-icon-32.png'
 
@@ -64,8 +76,10 @@ const props = defineProps({
   lyricsVisible: { type: Boolean, default: false },
   immersive: { type: Boolean, default: false },
   // 极简模式：隐藏品牌名与搜索，仅保留拖拽条与窗控（首次引导页使用）
-  minimal: { type: Boolean, default: false }
+  minimal: { type: Boolean, default: false },
+  sidebarHidden: { type: Boolean, default: false }
 })
+defineEmits(['toggleSidebar'])
 
 const isMax = ref(false)
 const isFs = ref(false)
@@ -133,6 +147,39 @@ function onClose() { window.electronAPI?.close() }
   font-weight: var(--fw-semibold);
   color: var(--text-secondary);
   letter-spacing: 0.3px;
+  display: inline-block;
+  /* 品牌字样显隐：参考播放栏切歌信息（渐隐+模糊+位移，双向对称） */
+  transition: opacity var(--dur-slow) var(--ease-standard), transform var(--dur-slow) var(--ease-standard), filter var(--dur-slow) var(--ease-standard);
+}
+.title-bar__name.is-hidden {
+  opacity: 0;
+  transform: translateX(-10px);
+  filter: blur(6px);
+  pointer-events: none;
+}
+/* 侧边栏显隐按钮：与左侧图标/文字垂直居中对齐；展开时贴侧边栏右侧（与导航右内边距对齐），隐藏时滑到应用图标右侧。
+   选择器需高于后面的 .title-btn 基础规则，否则尺寸与 transition 会被覆盖 */
+.title-btn.title-btn--sidebar {
+  --sb-x: 158px;
+  position: absolute;
+  top: 3px;
+  left: 40px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  -webkit-app-region: no-drag;
+  transform: translateX(var(--sb-x));
+  transition: transform var(--dur-page) var(--ease-standard), background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.title-btn.title-btn--sidebar.is-hidden {
+  --sb-x: 0px;
+}
+.title-btn.title-btn--sidebar:hover {
+  background: var(--accent-bg);
+  color: var(--accent-color);
+}
+.title-btn.title-btn--sidebar:active {
+  background: var(--accent-border);
 }
 .title-bar__drag { flex: 1; }
 .title-bar__controls {

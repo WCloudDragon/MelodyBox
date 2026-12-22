@@ -545,7 +545,7 @@ function onVolumeWheel(e) {
   border-top: 1px solid var(--border-color);
   flex-shrink: 0;
   z-index: 10;
-  transition: background var(--dur-slow) var(--ease-standard), border-top-color var(--dur-slow) var(--ease-standard);
+  transition: background var(--dur-slow) var(--ease-standard), border-top-color var(--dur-slow) var(--ease-standard), margin-left var(--dur-page) var(--ease-standard);
 }
 
 /* ===== 顶部全宽进度条 ===== */

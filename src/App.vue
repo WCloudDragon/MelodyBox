@@ -18,9 +18,15 @@
 
     <!-- 正常应用布局 -->
     <div v-else key="app" id="melody-box" :class="{ 'is-electron': isElectron }">
-    <TitleBar v-if="isElectron" :lyrics-visible="panelVisible" :immersive="immersive" />
+    <TitleBar
+      v-if="isElectron"
+      :lyrics-visible="panelVisible"
+      :immersive="immersive"
+      :sidebar-hidden="sidebarMode === 'hidden'"
+      @toggle-sidebar="toggleSidebar"
+    />
     <div class="app-body">
-      <Sidebar :mode="sidebarMode" @update:mode="sidebarMode = $event" />
+      <Sidebar :mode="sidebarMode" />
       <main class="main-content" :style="{ marginLeft: sidebarMarginLeft }">
         <router-view v-slot="{ Component, route: currentRoute }">
           <transition name="page" @before-leave="onPageBeforeLeave" @after-enter="onPageAfterEnter">
@@ -31,7 +37,7 @@
         </router-view>
       </main>
     </div>
-    <PlayerBar ref="playerBarRef" style="z-index: 1001" :panel-open="panelOpen" :panel-fading="panelFading" :text-shifted="textShifted" :immersive="immersive" />
+    <PlayerBar ref="playerBarRef" :style="{ zIndex: 1001, marginLeft: sidebarMarginLeft }" :panel-open="panelOpen" :panel-fading="panelFading" :text-shifted="textShifted" :immersive="immersive" />
 
     <ProgressPanel :queue-open="queueOpen" />
 
@@ -108,13 +114,10 @@ const coverOriginRect = ref(null)
 const playerBarRef = ref(null)
 const queueOpen = computed(() => playerBarRef.value?.showQueue ?? false)
 const sidebarMode = ref('expanded')
-const sidebarMarginLeft = computed(() => {
-  return {
-    expanded: '250px',
-    collapsed: '74px',
-    hidden: '0px'
-  }[sidebarMode.value]
-})
+const sidebarMarginLeft = computed(() => (sidebarMode.value === 'hidden' ? '0px' : '240px'))
+function toggleSidebar() {
+  sidebarMode.value = sidebarMode.value === 'hidden' ? 'expanded' : 'hidden'
+}
 
 // ==================== 全屏播放页空闲沉浸状态 ====================
 let immersiveTimer = null
@@ -472,6 +475,7 @@ onBeforeUnmount(() => {
    页头雾层（frost）得以从窗口顶开始生效（SaltPlayer 式沉浸标题栏） */
 #melody-box {
   --titlebar-h: 36px;
+  --playerbar-h: 72px;
   --content-top: calc(var(--titlebar-h) + 24px);
   --content-pad: 32px;   /* main 左右 padding：雾层向两侧外扩的基准（铺满窗口宽） */
 }
@@ -485,7 +489,8 @@ onBeforeUnmount(() => {
 .app-body {
   display: flex;
   flex: 1;
-  overflow: hidden;
+  /* 不裁切溢出：侧边栏需上伸到标题栏背后（窗口边界由 #melody-box 的 overflow:hidden 负责） */
+  overflow: visible;
   background: var(--bg-secondary);
   position: relative; /* 供隐藏模式侧边栏/热区做绝对定位 */
 }

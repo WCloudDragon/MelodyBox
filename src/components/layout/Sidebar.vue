@@ -3,31 +3,11 @@
   <div v-if="mode === 'hidden'" class="sidebar-hotzone" @mouseenter="onHotzoneEnter" @mouseleave="onHotzoneLeave"></div>
   <nav
     class="sidebar"
-    :class="{ collapsed: mode === 'collapsed', hidden: mode === 'hidden', revealed }"
+    :class="{ hidden: mode === 'hidden', revealed }"
     @mouseenter="onSidebarEnter"
     @mouseleave="onSidebarLeave"
   >
-    <!-- 顶部折叠/展开按钮 -->
-    <div class="sidebar__header">
-      <button
-        v-if="mode !== 'collapsed'"
-        class="sidebar-toggle"
-        :class="{ active: mode === 'hidden' }"
-        v-ripple
-        :title="mode === 'hidden' ? '取消隐藏' : '隐藏侧边栏'"
-        @click="toggleHidden"
-      >
-        <el-icon><component :is="mode === 'hidden' ? DArrowRight : DArrowLeft" /></el-icon>
-      </button>
-      <button
-        class="sidebar-toggle"
-        v-ripple
-        :title="mode === 'collapsed' ? '展开侧边栏' : '收起侧边栏'"
-        @click="toggleCollapsed"
-      >
-        <el-icon><component :is="mode === 'collapsed' ? Expand : Fold" /></el-icon>
-      </button>
-    </div>
+    <div class="sidebar__scroll">
     <!-- 主导航 -->
     <div class="sidebar__section">
       <router-link to="/" class="nav-item" v-ripple :class="{ active: $route.path === '/' }">
@@ -103,6 +83,7 @@
       </div>
       <div v-else class="empty-hint">暂无歌单，点击 + 创建</div>
     </div>
+    </div>
 
     <!-- 底部操作 -->
     <div class="sidebar__bottom">
@@ -136,7 +117,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-import { Plus, Moon, Sunny, Monitor, Timer, TrendCharts, Expand, Fold, DArrowLeft, DArrowRight, StarFilled, Sort, Rank, DCaret } from '@element-plus/icons-vue'
+import { Plus, Moon, Sunny, Monitor, Timer, TrendCharts, StarFilled, Sort, Rank, DCaret } from '@element-plus/icons-vue'
 import Sortable from 'sortablejs'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
@@ -150,7 +131,6 @@ const modal = useModal()
 const props = defineProps({
   mode: { type: String, default: 'expanded' }
 })
-const emit = defineEmits(['update:mode'])
 
 const revealed = ref(false)
 let hideTimer = null
@@ -172,28 +152,6 @@ function cycleTheme() {
   const idx = themeOrder.indexOf(settings.theme)
   const next = themeOrder[(idx + 1) % themeOrder.length]
   setTheme(next)
-}
-
-function toggleHidden() {
-  clearTimeout(hideTimer)
-  if (props.mode === 'hidden') {
-    emit('update:mode', 'expanded')
-    revealed.value = false
-  } else {
-    // 切到隐藏态但保持可见：等鼠标离开后再自然滑出，不做原地滑出
-    emit('update:mode', 'hidden')
-    revealed.value = true
-  }
-}
-
-function toggleCollapsed() {
-  clearTimeout(hideTimer)
-  if (props.mode === 'collapsed') {
-    emit('update:mode', 'expanded')
-  } else {
-    emit('update:mode', 'collapsed')
-  }
-  revealed.value = false
 }
 
 function onHotzoneEnter() {
@@ -326,29 +284,36 @@ onBeforeUnmount(() => {
 <style scoped>
 .sidebar {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 10px;
+  /* 上伸到窗口顶、下伸到播放栏底：渐变贯通整个窗口左侧（标题栏透明、播放栏仅覆盖主内容区） */
+  top: calc(-1 * var(--titlebar-h, 36px));
+  bottom: calc(-1 * var(--playerbar-h, 72px));
+  left: 0;
   width: 240px;
   margin: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-secondary);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-color);
-  /* 纵向滚动：中部主导航/歌单可滚，头部与底部按钮组通过 sticky 固定在两端 */
-  overflow-x: hidden;
+  /* 贴边通栏 + 主题色渐变底（右/下更浓，浅深色主题均随 --bg-secondary 自动适配） */
+  background: linear-gradient(215deg,
+    color-mix(in srgb, var(--accent-color) 6%, var(--bg-secondary)) 0%,
+    color-mix(in srgb, var(--accent-color) 15%, var(--bg-secondary)) 55%,
+    color-mix(in srgb, var(--accent-color) 24%, var(--bg-secondary)) 100%);
+  border-radius: 0;
+  border: none;
+  border-right: 1px solid var(--border-color);
+  overflow: hidden;
+  z-index: 20;
+  transition: transform var(--dur-page) var(--ease-standard);
+}
+.sidebar__scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  z-index: 90;
-  transition: width var(--dur-page) var(--ease-standard);
+  overflow-x: hidden;
 }
-.sidebar::-webkit-scrollbar { width: 4px; }
-.sidebar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+.sidebar__scroll::-webkit-scrollbar { width: 4px; }
+.sidebar__scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
-}
-.sidebar.collapsed {
-  width: 64px;
 }
 
 /* 隐藏模式：贴边浮层，移入唤出 */
@@ -361,48 +326,27 @@ onBeforeUnmount(() => {
   z-index: 89;
 }
 .sidebar.hidden {
-  background:
-    radial-gradient(120% 80% at 18% 0%, var(--glass-specular), transparent 55%),
-    var(--glass-bg-strong);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border-color: var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
   transform: translateX(calc(-100% - 18px));
-  transition: transform var(--dur-page) var(--ease-standard);
 }
 .sidebar.hidden.revealed {
   transform: translateX(0);
+  z-index: 1002;
 }
-.sidebar__header {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 10px 0;
-  flex-shrink: 0;
-  /* 固定在顶部：滚动时折叠/隐藏按钮始终可点 */
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--bg-secondary);
+/* 收起时内容快速淡出，避免滑出过程中露出被裁切的文字/图标 */
+.sidebar__scroll,
+.sidebar__bottom {
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
-.sidebar-toggle {
-  width: 34px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+.sidebar.hidden .sidebar__scroll,
+.sidebar.hidden .sidebar__bottom {
+  opacity: 0;
 }
-.sidebar-toggle:hover {
-  background: var(--hover-bg-strong);
-  color: var(--text-primary);
+.sidebar.hidden.revealed .sidebar__scroll,
+.sidebar.hidden.revealed .sidebar__bottom {
+  opacity: 1;
 }
-.sidebar__section:first-child { padding-top: 12px; }
+/* 侧边栏上伸到窗口顶，内容需避开标题栏高度后再留 8px */
+.sidebar__section:first-child { padding-top: calc(var(--titlebar-h, 36px) + 8px); }
 .sidebar__section {
   padding: 8px 12px;
 }
@@ -480,23 +424,9 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .sidebar__bottom {
-  margin-top: auto;
   padding: 8px 12px 12px;
-  /* 固定在底部：设置、主题切换始终可见，不随歌单滚动 */
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--bg-secondary);
+  flex-shrink: 0;
 }
-
-/* 折叠态：仅保留图标，文字/计数隐藏 */
-.sidebar.collapsed .sidebar__header { justify-content: center; padding: 10px 0 0; }
-.sidebar.collapsed .nav-item > span { display: none; }
-.sidebar.collapsed .nav-item__cover { width: 20px; height: 20px; }
-.sidebar.collapsed .sidebar__label { justify-content: center; padding: 4px 0; }
-.sidebar.collapsed .sidebar__label > span { display: none; }
-.sidebar.collapsed .theme-switch__label { display: none; }
-.sidebar.collapsed .empty-hint { display: none; }
 
 /* 主题切换按钮：单键循环切换，尺寸与 nav-item 一致 */
 .theme-switch {
