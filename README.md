@@ -29,7 +29,7 @@
 | 前端 | Vue 3 (Composition API) + Pinia + Vue Router |
 | UI | Element Plus + 自定义 CSS 动画系统 |
 | 后端 | Python Flask（PyInstaller 打包为独立 exe） |
-| 数据库 | SQLite 3（WAL 模式，18 张表 + all_songs VIEW + 增量扫描 + MD5 指纹重连） |
+| 数据库 | SQLite 3（WAL 模式 + 增量扫描 + MD5 指纹重连） |
 | **AI 三模态 Embedding** | **EmbeddingGemma 2（Apache-2.0，文本/音频 int8 + 视觉 int4，统一 768 维，100+ 语言）** |
 | **AI 推理后端** | **onnxruntime-gpu（CUDA 优先，自动回退 CPU）** |
 | **AI 推荐引擎** | **三模态余弦相似度（文本/音频/封面）+ 流派/语种加权融合 + MMR 多样性重排** |
@@ -48,19 +48,16 @@ melodybox/
 ├── electron/                          # Electron 主进程
 │   ├── main.js                        # 主进程（窗口管理、thumb:// 协议、HTTP 音频服务器）
 │   └── preload.js                     # 预加载脚本（IPC 桥接）
-├── admin.html                         # B/S 管理端入口（浏览器访问 /admin）
 ├── src/                               # Vue 前端
 │   ├── main.js                        # Vue 入口
 │   ├── App.vue                        # 根组件
 │   ├── config/api.js                  # 全局 API 配置（服务器地址/音频/封面 URL 统一管理）
-│   ├── admin/                         # B/S 管理端独立应用（登录 + 云端曲库/文件夹管理）
-│   ├── router/index.js                # 17 个路由页面
+│   ├── router/index.js                # 路由配置
 │   ├── stores/                        # Pinia 状态管理
 │   │   ├── player.js                  # 播放器引擎（4 种播放模式、Fisher-Yates 洗牌、Seek）
 │   │   ├── library.js                 # 音乐库（虚拟滚动、搜索/排序/筛选）
 │   │   ├── playlist.js                # 歌单管理
 │   │   ├── settings.js                # 用户设置
-│   │   ├── auth.js                    # 用户认证与角色（token 本地持久化）
 │   │   ├── ai.js                      # AI 推荐（服务端缓存 + 画像驱动、Embedding 状态）
 │   │   ├── weather.js                 # 天气感知（和风天气 API、情绪映射、30 分钟缓存）
 │   │   └── progress.js                # 缩略图生成进度
@@ -71,7 +68,7 @@ melodybox/
 │   │   ├── music/                     # MusicCard、ContextMenu（右键菜单）
 │   │   ├── LazyCover.vue              # 封面懒加载（IntersectionObserver）
 │   │   └── ProgressPanel.vue          # 缩略图生成进度
-│   ├── views/                         # 17 个页面视图
+│   ├── views/                         # 页面视图
 │   │   ├── HomeView.vue               # 首页（统计概览 + 最近播放 + 天气卡片）
 │   │   ├── LibraryView.vue            # 音乐库（虚拟滚动列表）
 │   │   ├── AlbumView.vue / AlbumsView.vue
@@ -82,9 +79,7 @@ melodybox/
 │   │   ├── HistoryView.vue            # 播放历史
 │   │   ├── TopPlaysView.vue           # 播放次数排行
 │   │   ├── TrackInfoView.vue          # 音轨元数据详情
-│   │   ├── SettingsView.vue           # 设置页（含 AI Embedding 生成管理）
-│   │   ├── AdminView.vue              # 管理员面板（B/S 管理端使用）
-│   │   ├── LoginView.vue / UserView.vue
+│   │   ├── SettingsView.vue           # 设置页（含 AI Embedding 管理、天气 API 配置）
 │   │   ├── DesktopLyricsView.vue      # 桌面歌词独立窗口
 │   │   └── RhythmDebugView.vue        # 律动调试窗口
 │   ├── composables/                   # useScrollMemory、useTrackList、useModal
@@ -96,15 +91,13 @@ melodybox/
 │       ├── scanNotify.js              # 扫描进度提示
 │       └── toast.js                   # 轻量 Toast 通知
 ├── backend/                           # Flask API
-│   ├── app.py                         # Flask 入口（自动建 21 张表 + all_songs VIEW + B/S 静态托管）
-│   ├── config/config.py               # 配置（数据库路径、AI 模型设置、云端上传目录）
+│   ├── app.py                         # Flask 入口（自动建表 + 数据初始化）
+│   ├── config/config.py               # 配置（数据库路径、AI 模型设置）
 │   ├── config/recommend_config.py     # 推荐引擎权重/版本号统一配置
 │   ├── models/__init__.py
 │   ├── routes/
 │   │   ├── ai.py                      # AI 推荐 API（7 种模式、Embedding 生成/状态查询）
-│   │   ├── auth.py                    # 用户认证
-│   │   ├── cloud.py                   # 云端曲库管理（管理员 CRUD + 浏览器上传）
-│   │   ├── folders.py                 # 文件夹管理（含服务器目录浏览）
+│   │   ├── folders.py                 # 文件夹管理（本地扫描目录）
 │   │   ├── playlist.py                # 歌单 CRUD
 │   │   ├── settings.py               # 用户设置 API
 │   │   ├── stats.py                   # 播放统计 + 指纹重连
@@ -122,8 +115,7 @@ melodybox/
 │       ├── fix_instrumental_lang.py   # 纯音乐语言标记修复
 │       ├── refresh_instrumental_embeddings.py
 │       ├── evaluate_recommendations.py # 推荐离线评估（precision@k / recall@k）
-│       ├── test_recommender.py        # 推荐引擎冒烟测试
-│       └── test_admin_bs.py           # B/S 管理端冒烟测试
+│       └── test_recommender.py        # 推荐引擎冒烟测试
 ├── database/schema.sql                # SQLite 建表脚本（与 backend/app.py 对齐）
 ├── bin/                               # 内嵌 ffmpeg.exe
 ├── start-dev.bat                      # 一键开发启动
@@ -150,16 +142,15 @@ melodybox/
 - **评估工具**：`tools/evaluate_recommendations.py` 离线切分播放历史，
   输出 precision@k / recall@k / 多样性 / 覆盖率；`recommend_log.txt` 记录每次请求耗时。
 
-### 混合架构（用户端 C/S + 管理端 B/S）
+### 本地桌面架构
 
-系统采用双端混合架构，共享同一 Flask 服务端与 SQLite 数据层：
+Electron 桌面应用 + 本机 Flask 服务 + 本地 SQLite 数据库：
 
-- **用户端（C/S）**：Electron 桌面应用，负责沉浸式播放体验（FFmpeg 音频引擎、
-  全屏/桌面歌词、律动可视化、本地音乐导入），前端地址统一走 `src/config/api.js`。
-- **管理端（B/S）**：浏览器访问 `http://<host>:5000/admin`（Flask 托管 `dist/admin.html`），
-  独立管理应用（`src/admin/`），提供云端曲库管理（含文件上传）、文件夹管理
-  （服务器目录浏览）、天气配置与统计；接口均带管理员鉴权。
-- **职责边界**：客户端零管理职责，管理统一走浏览器后台。
+- **桌面端**：负责沉浸式播放体验（FFmpeg 音频引擎、全屏/桌面歌词、律动可视化、本地音乐导入），
+  前端地址统一走 `src/config/api.js`。
+- **后端**：Flask 提供本地 REST API（曲库、歌单、统计、AI 推荐、在线歌词、天气），
+  数据与向量均保存在本机 SQLite。
+- **单用户**：无需注册登录，所有数据归属默认用户。
 
 ---
 
@@ -276,17 +267,11 @@ Chromium 的 FFmpeg FLAC demuxer 对某些 FLAC 文件无法计算 PTS，导致�
 - 天气情绪 → 情绪向量检索 → 场景化推荐歌单
 - 首页天气卡片：温度 + 天气图标 + AI 推荐语 + 一键跳转推荐歌单
 
-### 6. 云端曲库与多用户体系
+### 6. 本地曲库与产品完整度
 
-- **云端曲库管理**：管理员可上传/管理云端歌曲，本地曲库与云端曲库通过 `all_songs VIEW` 统一查询
-- **云端歌曲状态**：online / offline 上下架管理，仅上架歌曲对普通用户可见
-- **多用户体系**：free / vip / svip 三级会员 + admin 管理员
 - **MD5 指纹重连**：文件删除后重新扫描，播放统计通过 `md5(title|artist|album)` 自动关联
-
-### 7. 产品完整度
-
-- 17 个路由页面（首页、音乐库、专辑、艺术家、歌单、AI 推荐歌单、文件夹管理、播放历史、播放排行、音轨信息、设置、管理员面板、登录、用户中心、桌面歌词、律动调试）
-- 18 张 SQLite 表 + `all_songs VIEW`（WAL 模式），含索引、外键约束
+- 页面：首页、音乐库、专辑、艺术家、歌单、AI 推荐歌单、文件夹管理、播放历史、播放排行、音轨信息、设置、桌面歌词、律动调试
+- SQLite 本地库（WAL 模式），含索引、外键约束
 - 增量扫描（基于文件路径 + mtime 比对，已扫描文件秒跳过）
 - 缩略图预生成（线程池并行，6 种尺寸 72-332px，WebP/JPEG）
 - 拇指协议 `thumb://`：绕过 Flask HTTP 层，Chromium 直读本地缩略图，immutable 一年缓存
@@ -405,7 +390,7 @@ npm run electron:build:quick
 7. 点击刷新按钮增量更新（仅处理新增/修改/删除的文件）
 8. 设置页可开关动效 / 调整歌词字号 / 字体粗细 / 模糊强度等
 9. **AI 推荐**：设置页点击「生成 Embedding」，完成后侧边栏出现 7 种推荐模式入口
-10. **天气推荐**：配置和风天气 API Key 后，首页天气卡片自动展示 AI 听歌建议
+10. **天气推荐**：在「设置 → 天气」配置和风天气 API 后，首页天气卡片自动展示 AI 听歌建议
 
 ---
 

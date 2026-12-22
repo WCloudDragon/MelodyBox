@@ -125,9 +125,9 @@ export const usePlayerStore = defineStore('player', () => {
     })
   }
 
-  // 本地曲目才有可分析的库内 ID；云端曲目没有本地文件，直接走普通交叉
+  // 曲目在库内的 ID（用于节拍分析缓存）；无有效 ID 时返回 null
   function _beatId(track) {
-    if (!track || track.source === 'cloud') return null
+    if (!track) return null
     const id = Number(track.id)
     return Number.isFinite(id) && id > 0 ? id : null
   }
@@ -1064,9 +1064,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     // FLAC：远距离 seek（>5s）或 seek 到当前流起始之前，需通过 URL reload 让 ffmpeg 从目标位置开始解码
     // _seekOffset > 0 时当前 WAV 流从 _seekOffset 秒开始，seek 到该点之前会导致内部时间为负，必须重载
-    // 云端歌曲使用浏览器原生 Range seeking，不走 ffmpeg reload 路径
-    const isCloud = track?.source === 'cloud'
-    if (ext === 'flac' && !isCloud && (distance > 5 || (_seekOffset > 0 && target < _seekOffset))) {
+    if (ext === 'flac' && (distance > 5 || (_seekOffset > 0 && target < _seekOffset))) {
       _seekViaReload(target)
       return
     }
@@ -1120,7 +1118,7 @@ export const usePlayerStore = defineStore('player', () => {
     for (const el of _decks) if (el) el.volume = volume.value
   }
 
-  // 切换桌面歌词（所有用户可用，不设会员限制）
+  // 切换桌面歌词
   function toggleDesktopLyrics() {
     showDesktopLyrics.value = !showDesktopLyrics.value
   }
@@ -1219,45 +1217,6 @@ export const usePlayerStore = defineStore('player', () => {
     queue.value = []
     currentIndex.value = -1
     originalQueue.value = []
-  }
-
-  // 会员失效：清理队列中的云端曲目，避免降级后仍能继续播放会员内容。
-  // 当前曲若正被移除，停在队列中的下一个有效曲目上但不自动播放
-  function purgeCloudTracks() {
-    const q = queue.value
-    if (!q.some(t => t.source === 'cloud')) return
-    const cur = currentIndex.value >= 0 ? q[currentIndex.value] : null
-    const curIsCloud = !!cur && cur.source === 'cloud'
-    const filtered = q.filter(t => t.source !== 'cloud')
-    queue.value = filtered
-    if (originalQueue.value.length) {
-      originalQueue.value = originalQueue.value.filter(t => t.source !== 'cloud')
-    }
-    if (!cur) {
-      currentIndex.value = -1
-      return
-    }
-    if (!curIsCloud) {
-      const idx = filtered.findIndex(t => t === cur)
-      currentIndex.value = idx !== -1 ? idx : (filtered.length ? 0 : -1)
-      return
-    }
-    audio.value?.pause()
-    _cancelTransition('cloud_purged')
-    _plan = null
-    isPlaying.value = false
-    currentTime.value = 0
-    _seekOffset = 0
-    if (!filtered.length) {
-      currentIndex.value = -1
-      return
-    }
-    currentIndex.value = Math.max(0, Math.min(currentIndex.value, filtered.length - 1))
-    const nt = queue.value[currentIndex.value]
-    if (nt && audio.value) {
-      audio.value.src = nt.url
-      if (nt.duration) duration.value = nt.duration
-    }
   }
 
   // 拖拽调整队列顺序：保持当前播放曲不变
@@ -1500,7 +1459,7 @@ export const usePlayerStore = defineStore('player', () => {
     currentTrack, progress, hasNext, hasPrev,
     initAudio, play, pause, resume, togglePlay,
     next, prev, seek, setVolume, toggleMute, togglePlayMode, setPlayMode, playListByMode, toggleDesktopLyrics,
-    addToQueue, addToQueueNext, removeFromQueue, clearQueue, purgeCloudTracks, moveInQueue, moveToNext, playAll,
+    addToQueue, addToQueueNext, removeFromQueue, clearQueue, moveInQueue, moveToNext, playAll,
     saveSettings, loadSettings, saveProgress, restoreProgress,
     getLiveTime
   }

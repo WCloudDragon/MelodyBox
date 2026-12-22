@@ -3,7 +3,6 @@ import { ref, computed } from 'vue'
 import {
   apiUrl,
   audioUrl,
-  cloudStreamUrl,
   coverUrl,
   initAudioPort,
 } from '@/config/api'
@@ -20,7 +19,6 @@ const NUMERIC_SORT_KEYS = new Set(['duration', 'year', 'file_size', 'file_mtime'
 
 export const useLibraryStore = defineStore('library', () => {
   const tracks = ref([])
-  const cloudTracks = ref([])
   const scanDirs = ref([])
   const isLoading = ref(false)
   const sortKey = ref('title')
@@ -28,22 +26,8 @@ export const useLibraryStore = defineStore('library', () => {
   const viewMode = ref('list')
   const filterGenre = ref('')
   const filterArtist = ref('')
-  const sourceFilter = ref('all')   // 'all' | 'local' | 'cloud'
 
-  const allTracks = computed(() => {
-    if (sourceFilter.value === 'local') return tracks.value
-    if (sourceFilter.value === 'cloud') return cloudTracks.value
-    // 混合模式：指纹去重，同指纹优先保留本地副本
-    const seen = new Set()
-    const result = []
-    for (const t of [...tracks.value, ...cloudTracks.value]) {
-      const fp = t.fingerprint || `path:${t.path}`
-      if (seen.has(fp)) continue
-      seen.add(fp)
-      result.push(t)
-    }
-    return result
-  })
+  const allTracks = computed(() => tracks.value)
 
   // 从后端加载扫描目录列表
   async function loadScanDirs() {
@@ -66,24 +50,11 @@ export const useLibraryStore = defineStore('library', () => {
     localStorage.setItem('scan-dirs', JSON.stringify(scanDirs.value))
   }
 
-  // 指纹映射：同一歌曲本地优先（云端指纹→本地路径）
-  const fingerprintToLocal = {}
-
   // 修复封面 URL 和播放 URL
   function fixSongUrl(song) {
     if (song.cover) song.cover = coverUrl(song.cover)
     if (!song.url && song.path) {
-      // 云端歌曲：优先解析到本地等价副本（同一指纹）
-      const fp = song.fingerprint
-      if (song.source === 'cloud' && fp !== undefined && fingerprintToLocal[fp]) {
-        const local = fingerprintToLocal[fp]
-        song.url = pathToUrlSync(local.path)
-        if (!song.cover && local.cover) song.cover = coverUrl(local.cover)
-        return
-      }
-      song.url = song.source === 'cloud'
-        ? cloudStreamUrl(song.path, localStorage.getItem('auth-token') || '')
-        : pathToUrlSync(song.path)
+      song.url = pathToUrlSync(song.path)
     }
   }
 
@@ -91,19 +62,13 @@ export const useLibraryStore = defineStore('library', () => {
   async function loadFromApi() {
     try {
       await initAudioPort()
-      const res = await fetch(apiUrl('/api/music/songs?page=1&page_size=100000&source=local'))
+      const res = await fetch(apiUrl('/api/music/songs?page=1&page_size=100000'))
       if (!res.ok) return false
       const data = await res.json()
       if (data.songs) {
         data.songs.forEach(s => {
           s.source = 'local'
-          // 从API响应保留 cloud_meta 字段（用于MusicCard差异提示）
-          if (!s.cloud_meta) s.cloud_meta = null
           fixSongUrl(s)
-          // 建立指纹→本地映射
-          if (s.fingerprint) {
-            fingerprintToLocal[s.fingerprint] = { path: s.path, cover: s.cover }
-          }
         })
         tracks.value = data.songs
       }
@@ -111,39 +76,6 @@ export const useLibraryStore = defineStore('library', () => {
     } catch {
       return false
     }
-  }
-
-  // 加载云端歌曲
-  async function loadCloudSongs() {
-    try {
-      // 云端曲库为会员功能：非会员直接置空
-      const { useAuthStore } = await import('@/stores/auth')
-      if (!useAuthStore().isVip) {
-        cloudTracks.value = []
-        return false
-      }
-      const token = localStorage.getItem('auth-token')
-      if (!token) return false
-      const res = await fetch(apiUrl('/api/music/songs?page=1&page_size=100000&source=cloud'), {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
-      })
-      if (!res.ok) return false
-      const data = await res.json()
-      if (data.songs) {
-        data.songs.forEach(s => {
-          s.source = 'cloud'
-          fixSongUrl(s)
-        })
-        cloudTracks.value = data.songs
-      }
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  function setSourceFilter(filter) {
-    sourceFilter.value = filter
   }
 
   // ==================== 扫描流程 ====================
@@ -376,41 +308,12 @@ export const useLibraryStore = defineStore('library', () => {
     return allTracks.value.find(t => t.path === path)
   }
 
-  // 本地 albums/artists 只聚合本地曲库（云端曲库体量大，并入会淹没列表页）；
-  // 详情页查不到时按需从云端回退，保证在线歌曲的专辑/歌手可进入
-  function findCloudAlbum(name) {
-    const items = cloudTracks.value.filter(t => (t.album || '未知专辑') === name)
-    if (!items.length) return null
-    const sorted = [...items].sort((a, b) => {
-      const disc = (a.disc_number || 0) - (b.disc_number || 0)
-      if (disc !== 0) return disc
-      return (a.track_number || 0) - (b.track_number || 0)
-    })
-    return {
-      name,
-      artist: sorted[0].artist,
-      cover: sorted[0].cover,
-      year: sorted[0].year,
-      tracks: sorted,
-      source: 'cloud'
-    }
-  }
-
-  function findCloudArtist(name) {
-    const items = cloudTracks.value.filter(t => {
-      const names = (t.artist || '').split('/').map(n => n.trim()).filter(Boolean)
-      return (names.length > 0 ? names : ['未知艺术家']).includes(name)
-    })
-    if (!items.length) return null
-    return { name, tracks: items, source: 'cloud' }
-  }
-
   function getAlbum(name) {
-    return albums.value.find(a => a.name === name) || findCloudAlbum(name)
+    return albums.value.find(a => a.name === name)
   }
 
   function getArtist(name) {
-    return artists.value.find(a => a.name === name) || findCloudArtist(name)
+    return artists.value.find(a => a.name === name)
   }
 
   // ==================== 初始化 ====================
@@ -418,18 +321,16 @@ export const useLibraryStore = defineStore('library', () => {
 
   // 启动时从 API 加载已入库的歌曲（静默失败，允许无后端运行）
   loadFromApi()
-  // 非阻塞加载云端歌曲
-  loadCloudSongs()
 
   return {
-    tracks, cloudTracks, allTracks, scanDirs, isLoading,
+    tracks, allTracks, scanDirs, isLoading,
     sortKey, sortOrder,
-    viewMode, filterGenre, filterArtist, sourceFilter,
+    viewMode, filterGenre, filterArtist,
     albums, artists, genres, filteredTracks, totalDuration,
     isScanning, scanProgress,
     thumbVersion, bumpThumbVersion, foldersVersion,
     addFolders, rescanFolder, rescanAllFolders,
     getTrackByPath, getAlbum, getArtist,
-    loadFromApi, loadCloudSongs, setSourceFilter
+    loadFromApi
   }
 })

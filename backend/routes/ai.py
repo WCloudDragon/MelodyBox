@@ -137,13 +137,6 @@ def _pending_songs(db, audio=False):
         (version,)
     )
     rows = [dict(r) for r in cursor.fetchall()]
-    cloud_exists = exists_sql.replace("v.source = 'local'", "v.source = 'cloud'")
-    cursor.execute(
-        f'SELECT id, title, artist, genre, year, lyrics, lang, "cloud" AS source '
-        f'FROM cloud_songs s WHERE NOT EXISTS ({cloud_exists})',
-        (version,)
-    )
-    rows.extend([dict(r) for r in cursor.fetchall()])
     cursor.close()
     return rows
 
@@ -160,9 +153,7 @@ def embedding_status():
         cursor = db.cursor()
         cursor.execute('SELECT COUNT(*) as total FROM songs')
         local_total = cursor.fetchone()['total']
-        cursor.execute('SELECT COUNT(*) as total FROM cloud_songs')
-        cloud_total = cursor.fetchone()['total']
-        total = local_total + cloud_total
+        total = local_total
 
         cursor.execute(
             'SELECT COUNT(*) as done FROM song_vectors '
@@ -672,17 +663,6 @@ def _pending_audio(db):
     )
     rows = [(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()
             if r['file_path'] and os.path.isfile(r['file_path'])]
-    cursor.execute(
-        '''SELECT s.id, s.file_path, 'cloud' AS source FROM cloud_songs s
-           WHERE NOT EXISTS (
-               SELECT 1 FROM song_vectors v
-               WHERE v.song_id = s.id AND v.source = 'cloud'
-                 AND v.audio_vec IS NOT NULL AND v.audio_version = ?
-           )''',
-        (AUDIO_VECTOR_VERSION,)
-    )
-    rows.extend([(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()
-                 if r['file_path'] and os.path.isfile(r['file_path'])])
     cursor.close()
     return rows
 
@@ -706,18 +686,6 @@ def _pending_images(db):
 
     rows = [(r['id'], r['cover_url'], r['source']) for r in cursor.fetchall()
             if _cover_exists(r['cover_url'])]
-    cursor.execute(
-        '''SELECT s.id, s.cover_url, 'cloud' AS source FROM cloud_songs s
-           WHERE s.cover_url IS NOT NULL AND s.cover_url != ''
-             AND NOT EXISTS (
-               SELECT 1 FROM song_vectors v
-               WHERE v.song_id = s.id AND v.source = 'cloud'
-                 AND v.image_vec IS NOT NULL AND v.image_version = ?
-           )''',
-        (IMAGE_VECTOR_VERSION,)
-    )
-    rows.extend([(r['id'], r['cover_url'], r['source']) for r in cursor.fetchall()
-                 if _cover_exists(r['cover_url'])])
     cursor.close()
     return rows
 
@@ -927,19 +895,6 @@ def get_recommend_previews():
                     ORDER BY {order_by} LIMIT 1
                 ''')
                 row = cursor.fetchone()
-                if not row:
-                    cursor.execute('''
-                        SELECT title, artist, cover_url
-                        FROM cloud_songs
-                        WHERE cover_url IS NOT NULL AND cover_url != ''
-                          AND EXISTS (
-                              SELECT 1 FROM song_vectors v
-                              WHERE v.song_id = cloud_songs.id AND v.source = 'cloud'
-                                AND v.text_vec IS NOT NULL
-                          )
-                        LIMIT 1
-                    ''')
-                    row = cursor.fetchone()
 
             cursor.close()
             if row:

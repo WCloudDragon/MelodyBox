@@ -236,7 +236,7 @@ watch(() => libraryStore.foldersVersion, loadFolders)
 .folder-card__icon {
   display: flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; border-radius: 10px;
-  background: rgba(59,130,246,0.12); color: #60a5fa;
+  background: var(--accent-bg); color: var(--accent-color);
   flex-shrink: 0;
 }
 .folder-card__info {

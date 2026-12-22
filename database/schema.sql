@@ -2,12 +2,12 @@
 -- MelodyBox 数据库结构（SQLite）
 --
 -- 本文件与 backend/app.py 的 init_db() 保持一致，是实际运行的权威结构。
--- 共 23 张表 + 1 个视图（all_songs）。
 -- 说明：
 --   - 时间统一存 TEXT，格式 'YYYY-MM-DD HH:MM:SS'（localtime）
---   - songs/cloud_songs 中的 embedding / audio_embedding 为历史遗留列，
+--   - songs 中的 embedding / audio_embedding 为历史遗留列，
 --     新向量存入 song_vectors 表（带版本号）
 --   - WAL 模式 + foreign_keys=ON
+--   - 单用户本地播放器：users 表仅保留 id=1 占位行（外键依赖）
 -- ============================================================
 
 -- 1. 用户与会员
@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL UNIQUE,
     theme TEXT DEFAULT 'light',
-    accent_color TEXT DEFAULT '#6366f1',
+    accent_color TEXT DEFAULT '#ba5734',
     blur_strength TEXT DEFAULT '10px',
     follow_system_theme INTEGER DEFAULT 0,
     show_lyrics INTEGER DEFAULT 1,
@@ -232,18 +232,7 @@ CREATE TABLE IF NOT EXISTS recommendations (
     FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
 );
 
--- 15. 管理日志
-CREATE TABLE IF NOT EXISTS admin_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    action TEXT NOT NULL,
-    target TEXT DEFAULT '',
-    detail TEXT DEFAULT '',
-    created_at TEXT DEFAULT (datetime('now','localtime')),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
--- 16. 扫描目录
+-- 15. 扫描目录
 CREATE TABLE IF NOT EXISTS scan_directories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT NOT NULL UNIQUE,
@@ -301,93 +290,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- 21. 会员方案（管理端可调价/上下架，客户端模拟购买）
-CREATE TABLE IF NOT EXISTS membership_plans (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    price REAL NOT NULL DEFAULT 0,
-    duration_days INTEGER NOT NULL DEFAULT 30,
-    is_active INTEGER DEFAULT 1,
-    sort_order INTEGER DEFAULT 0,
-    created_at TEXT DEFAULT (datetime('now','localtime')),
-    updated_at TEXT DEFAULT (datetime('now','localtime'))
-);
-
--- 22. 会员订单（模拟支付记录）
-CREATE TABLE IF NOT EXISTS membership_orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    plan_id INTEGER NOT NULL,
-    amount REAL NOT NULL DEFAULT 0,
-    status TEXT DEFAULT 'paid',
-    created_at TEXT DEFAULT (datetime('now','localtime')),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (plan_id) REFERENCES membership_plans(id)
-);
-CREATE INDEX IF NOT EXISTS idx_orders_user ON membership_orders(user_id, created_at DESC);
-
--- 23. 云端曲库（管理员上传/管理，当前为本地演示部署）
-CREATE TABLE IF NOT EXISTS cloud_songs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    artist TEXT DEFAULT '',
-    album TEXT DEFAULT '',
-    file_path TEXT NOT NULL UNIQUE,
-    cover_url TEXT DEFAULT '',
-    lyrics TEXT DEFAULT '',
-    year INTEGER DEFAULT 0,
-    genre TEXT DEFAULT '',
-    duration REAL DEFAULT 0,
-    bitrate INTEGER DEFAULT 0,
-    sample_rate INTEGER DEFAULT 0,
-    bit_depth INTEGER DEFAULT 0,
-    quality TEXT DEFAULT '',
-    file_size INTEGER DEFAULT 0,
-    file_mtime REAL DEFAULT 0,
-    fingerprint TEXT DEFAULT '',
-    lang TEXT DEFAULT '',
-    embedding BLOB DEFAULT NULL,        -- 历史遗留（新数据写 song_vectors）
-    audio_embedding BLOB DEFAULT NULL,  -- 历史遗留
-    status TEXT DEFAULT 'online' CHECK(status IN ('online','offline')),
-    created_at TEXT DEFAULT (datetime('now','localtime'))
-);
-CREATE INDEX IF NOT EXISTS idx_cloud_fingerprint ON cloud_songs(fingerprint);
-
--- 云端歌曲自定义元数据（管理员覆盖值）
-CREATE TABLE IF NOT EXISTS cloud_metadata (
-    cloud_song_id INTEGER PRIMARY KEY REFERENCES cloud_songs(id) ON DELETE CASCADE,
-    title TEXT DEFAULT NULL,
-    artist TEXT DEFAULT NULL,
-    album TEXT DEFAULT NULL,
-    genre TEXT DEFAULT NULL,
-    cover_url TEXT DEFAULT NULL,
-    lyrics TEXT DEFAULT NULL,
-    updated_at TEXT DEFAULT (datetime('now','localtime'))
-);
-
--- 统一视图：本地 + 云端歌曲（仅上架，云端元数据 COALESCE 覆盖）
-CREATE VIEW IF NOT EXISTS all_songs AS
-SELECT id, title, artist, album, file_path, cover_url, lyrics,
-       genre, year, duration, lang, fingerprint, embedding, audio_embedding,
-       'local' AS source
-FROM songs
-UNION ALL
-SELECT cs.id,
-       COALESCE(cm.title, cs.title) AS title,
-       COALESCE(cm.artist, cs.artist) AS artist,
-       COALESCE(cm.album, cs.album) AS album,
-       cs.file_path,
-       COALESCE(cm.cover_url, cs.cover_url) AS cover_url,
-       COALESCE(cm.lyrics, cs.lyrics) AS lyrics,
-       COALESCE(cm.genre, cs.genre) AS genre,
-       cs.year, cs.duration, cs.lang, cs.fingerprint,
-       cs.embedding, cs.audio_embedding,
-       'cloud' AS source
-FROM cloud_songs cs
-LEFT JOIN cloud_metadata cm ON cm.cloud_song_id = cs.id
-WHERE cs.status = 'online';
-
--- 24. 收藏（我的收藏：本地 + 云端歌曲）
+-- 21. 收藏（我的收藏）
 CREATE TABLE IF NOT EXISTS favorites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,

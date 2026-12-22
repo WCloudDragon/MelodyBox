@@ -7,7 +7,6 @@ MelodyBox 播放统计路由
 """
 import hashlib
 from flask import Blueprint, request, jsonify, current_app
-from routes.auth import token_required, get_user_id_from_token
 
 stats_bp = Blueprint('stats', __name__, url_prefix='/api/stats')
 

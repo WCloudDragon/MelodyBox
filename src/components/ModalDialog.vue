@@ -256,7 +256,7 @@ function emitClosed() {
 }
 
 .modal-btn--confirm:hover {
-  background: #5558e6;
+  background: color-mix(in srgb, var(--accent-color) 88%, #fff);
 }
 
 .modal-btn--danger {

@@ -51,7 +51,7 @@ def row_to_song(row):
 
 @music_bp.route('/songs')
 def get_songs():
-    """分页获取歌曲列表，支持搜索、排序、筛选（含云端歌曲）"""
+    """分页获取歌曲列表，支持搜索、排序、筛选"""
     page = request.args.get('page', 1, type=int)
     page_size = request.args.get('page_size', 50, type=int)
     search = request.args.get('search', '').strip()
@@ -59,17 +59,6 @@ def get_songs():
     sort_order = request.args.get('sort_order', 'asc')
     genre = request.args.get('genre', '').strip()
     artist = request.args.get('artist', '').strip()
-    source = request.args.get('source', 'all').strip()  # all / local / cloud
-
-    # 云端曲库为会员功能：非管理员且非会员不可访问（免费用户只能看本地）
-    if source in ('all', 'cloud'):
-        from routes.auth import _membership_ok, get_user_id_from_token
-        uid = get_user_id_from_token()
-        db_check = get_db()
-        ok = uid is not None and _membership_ok(db_check, uid, 'vip', 'svip')
-        db_check.close()
-        if not ok:
-            return jsonify({'error': '云端曲库为会员专享，请先升级会员'}), 403
 
     if page_size > current_app.config['MAX_PAGE_SIZE']:
         page_size = current_app.config['MAX_PAGE_SIZE']
@@ -105,70 +94,24 @@ def get_songs():
 
     where_sql = ' AND '.join(where_clauses) if where_clauses else '1=1'
 
-    # 选择数据源
-    source_map = {
-        'all': 'all_songs',
-        'local': 'songs',
-        'cloud': 'cloud_songs',
-    }
-    table = source_map.get(source, 'all_songs')
-
     try:
         db = get_db()
         cursor = db.cursor()
 
         # 总数
-        cursor.execute(f'SELECT COUNT(*) as total FROM {table} WHERE {where_sql}', params)
+        cursor.execute(f'SELECT COUNT(*) as total FROM songs WHERE {where_sql}', params)
         total = cursor.fetchone()['total']
 
         # 分页数据
         cursor.execute(
-            f'SELECT * FROM {table} WHERE {where_sql} ORDER BY {sort_col} {sort_dir} LIMIT ? OFFSET ?',
+            f'SELECT * FROM songs WHERE {where_sql} ORDER BY {sort_col} {sort_dir} LIMIT ? OFFSET ?',
             params + [page_size, offset]
         )
         rows = cursor.fetchall()
 
         songs = [row_to_song(r) for r in rows]
-
-        # 为本地歌曲标注 source 和云端副本信息（在关闭 db 之前查询）
-        if source in ('all', 'local'):
-            local_fps = [r['fingerprint'] for r in rows if r['fingerprint'] and r['fingerprint'].strip()]
-            cloud_meta_map = {}
-            if local_fps:
-                placeholders = ','.join(['?' for _ in local_fps])
-                cursor.execute(f'''
-                    SELECT cs.fingerprint,
-                           COALESCE(cm.title, cs.title) AS cloud_title,
-                           COALESCE(cm.artist, cs.artist) AS cloud_artist,
-                           COALESCE(cm.album, cs.album) AS cloud_album,
-                           COALESCE(cm.genre, cs.genre) AS cloud_genre,
-                           COALESCE(cm.cover_url, cs.cover_url) AS cloud_cover_url,
-                           COALESCE(cm.lyrics, cs.lyrics) AS cloud_lyrics
-                    FROM cloud_songs cs
-                    LEFT JOIN cloud_metadata cm ON cm.cloud_song_id = cs.id
-                    WHERE cs.fingerprint IN ({placeholders}) AND cs.status = 'online'
-                ''', local_fps)
-                for cr in cursor.fetchall():
-                    cloud_meta_map[cr['fingerprint']] = {
-                        'title': cr['cloud_title'],
-                        'artist': cr['cloud_artist'],
-                        'album': cr['cloud_album'],
-                        'genre': cr['cloud_genre'],
-                        'cover_url': cr['cloud_cover_url'],
-                        'lyrics': cr['cloud_lyrics'],
-                    }
-
-            for i, song in enumerate(songs):
-                song['source'] = 'local'
-                fp = rows[i]['fingerprint']
-                if fp and fp.strip() in cloud_meta_map:
-                    song['cloud_meta'] = cloud_meta_map[fp.strip()]
-
-        # 为云端歌曲标注 source
-        if source in ('all', 'cloud'):
-            for i, r in enumerate(rows):
-                src = getattr(r, 'source', 'local') if hasattr(r, 'source') else 'local'
-                songs[i]['source'] = src
+        for song in songs:
+            song['source'] = 'local'
 
         cursor.close()
         db.close()
@@ -219,35 +162,6 @@ def get_song_by_path():
             WHERE s.file_path = ?
         ''', (file_path,))
         row = cursor.fetchone()
-
-        if not row:
-            # 本地曲库无此路径：回查云端曲库，命中则幂等登记为 songs 记录。
-            # 云端歌曲文件实际存在于本机缓存目录，登记后音轨信息、加入歌单、
-            # 播放历史等下游功能与本地歌曲共用同一条链路（file_path UNIQUE 保证幂等）
-            cursor.execute('SELECT * FROM cloud_songs WHERE file_path = ?', (file_path,))
-            cloud = cursor.fetchone()
-            if cloud:
-                cursor.execute('''
-                    INSERT OR IGNORE INTO songs
-                        (title, artist, album, file_path, cover_url, lyrics, year, genre,
-                         duration, bitrate, sample_rate, bit_depth, quality, file_size,
-                         file_mtime, fingerprint, lang)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ''', (
-                    cloud['title'], cloud['artist'], cloud['album'], cloud['file_path'],
-                    cloud['cover_url'], cloud['lyrics'], cloud['year'] or 0, cloud['genre'],
-                    cloud['duration'] or 0, cloud['bitrate'] or 0, cloud['sample_rate'] or 0,
-                    cloud['bit_depth'] or 0, cloud['quality'] or '', cloud['file_size'] or 0,
-                    cloud['file_mtime'] or 0, cloud['fingerprint'] or '', cloud['lang'] or ''
-                ))
-                db.commit()
-                cursor.execute('''
-                    SELECT s.*, COALESCE(ps.play_count, 0) AS play_count
-                    FROM songs s
-                    LEFT JOIN play_stats ps ON s.fingerprint = ps.fingerprint
-                    WHERE s.file_path = ?
-                ''', (file_path,))
-                row = cursor.fetchone()
         cursor.close()
         db.close()
 

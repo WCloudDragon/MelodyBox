@@ -12,7 +12,7 @@
       :sort-key="libraryStore.sortKey"
       :sort-order="libraryStore.sortOrder"
       :filter-groups="filterGroups"
-      :filter-values="{ source: sourceFilter, genre: libraryStore.filterGenre }"
+      :filter-values="{ genre: libraryStore.filterGenre }"
       @sort="onSort"
       @filter="onFilter"
       @filter-clear="clearFilters"
@@ -173,7 +173,6 @@ import { storeToRefs } from 'pinia'
 import { Search } from '@element-plus/icons-vue'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
-import { useAuthStore } from '@/stores/auth'
 import { usePlaylistStore } from '@/stores/playlist'
 import { formatDuration, formatBitrate, formatSampleRate, qualityClass } from '@/utils/format'
 import { showScanNotify, updateScanNotify, closeScanNotify, clearScanNotify } from '@/utils/scanNotify'
@@ -210,9 +209,7 @@ const { multiSelectMode, selected, ctxMenu, showContextMenu, hideContextMenu, cr
 
 const ctxHandler = createCtxHandler(playerStore, router)
 const subActionHandler = createSubActionHandler(router)
-const auth = useAuthStore()
 const modal = useModal()
-const sourceFilter = ref('all')
 
 const sortOptionsList = [
   { label: '歌名', value: 'title' },
@@ -226,14 +223,6 @@ const sortOptionsList = [
 ]
 const filterGroups = computed(() => [
   {
-    key: 'source',
-    label: '来源',
-    options: [
-      { label: '本地', value: 'local' },
-      ...(auth.isVip ? [{ label: '云端', value: 'cloud' }] : [])
-    ]
-  },
-  {
     key: 'genre',
     label: '流派',
     options: libraryStore.genres.map(g => ({ label: g, value: g }))
@@ -244,12 +233,10 @@ function onSort({ key, order }) {
   libraryStore.sortOrder = order
 }
 function onFilter({ key, value }) {
-  if (key === 'source') sourceFilter.value = value
-  else if (key === 'genre') libraryStore.filterGenre = value
+  if (key === 'genre') libraryStore.filterGenre = value
 }
 
 function clearFilters() {
-  sourceFilter.value = 'all'
   libraryStore.filterGenre = ''
 }
 
@@ -259,7 +246,7 @@ useScrollMemory('library-list', () => document.querySelector('.tracks-list-body'
 useScrollMemory('library-grid', () => document.querySelector('.tracks-grid'))
 
 const isElectron = computed(() => !!window.electronAPI)
-const hasMusic = computed(() => libraryStore.tracks.length > 0 || libraryStore.cloudTracks.length > 0)
+const hasMusic = computed(() => libraryStore.tracks.length > 0)
 
 // 虚拟滚动（仅渲染可见 + 缓冲区行数，初始秒开）
 const { list: virtualList, containerProps, wrapperProps, scrollTo } = useVirtualList(
@@ -271,9 +258,6 @@ const { list: virtualList, containerProps, wrapperProps, scrollTo } = useVirtual
 watch(() => libraryStore.filteredTracks.length, () => {
   scrollTo(0)
 })
-
-// 来源切换器
-watch(sourceFilter, (v) => libraryStore.setSourceFilter(v))
 
 function ctxAction(action) {
   if (ctxHandler(action)) return

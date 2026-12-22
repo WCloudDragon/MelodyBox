@@ -152,12 +152,12 @@ export function useTrackList() {
     if (showGoArtist) {
       items.push({ label: '跳转到艺术家', action: 'goArtist', hasSubmenu: hasGoArtistSub })
     }
-    // 相似推荐：仅本地歌曲可用（后端 song_id 指向 songs 表）
-    if (track && track.id != null && track.source !== 'cloud') {
+    // 相似推荐：需歌曲在库内有 ID（后端 song_id 指向 songs 表）
+    if (track && track.id != null) {
       items.push({ label: '相似推荐', action: 'goSimilar' })
     }
     // 从音乐库移除：仅音乐库页提供（不删源文件，弹窗内可选是否保留歌曲足迹）
-    if (page === 'library' && track && track.id != null && track.source !== 'cloud') {
+    if (page === 'library' && track && track.id != null) {
       items.push({ label: '从音乐库移除', action: 'removeFromLibrary', danger: true })
     }
     items.push(

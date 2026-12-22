@@ -106,17 +106,6 @@
 
     <!-- 底部操作 -->
     <div class="sidebar__bottom">
-      <!-- 用户区域 -->
-      <router-link v-if="auth.isLoggedIn" to="/user" class="nav-item user-item" v-ripple :class="{ active: $route.path === '/user' }">
-        <el-icon><UserFilled /></el-icon>
-        <span class="truncate">{{ auth.user?.username || '用户' }}</span>
-        <span class="user-badge" v-if="auth.isAdmin">管理员</span>
-      </router-link>
-      <router-link v-else to="/login" class="nav-item" v-ripple :class="{ active: $route.path === '/login' }">
-        <el-icon><User /></el-icon>
-        <span>登录</span>
-      </router-link>
-
       <router-link to="/settings" class="nav-item" v-ripple :class="{ active: $route.path === '/settings' }">
         <el-icon><Setting /></el-icon>
         <span>设置</span>
@@ -147,17 +136,15 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-import { Plus, Moon, Sunny, Monitor, UserFilled, Timer, TrendCharts, Expand, Fold, DArrowLeft, DArrowRight, StarFilled, Sort, Rank, DCaret } from '@element-plus/icons-vue'
+import { Plus, Moon, Sunny, Monitor, Timer, TrendCharts, Expand, Fold, DArrowLeft, DArrowRight, StarFilled, Sort, Rank, DCaret } from '@element-plus/icons-vue'
 import Sortable from 'sortablejs'
 import { usePlaylistStore } from '@/stores/playlist'
 import { useSettingsStore } from '@/stores/settings'
-import { useAuthStore } from '@/stores/auth'
 import { useModal } from '@/composables/useModal'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 
 const playlistStore = usePlaylistStore()
 const settings = useSettingsStore()
-const auth = useAuthStore()
 const modal = useModal()
 
 const props = defineProps({
@@ -481,15 +468,6 @@ onBeforeUnmount(() => {
   object-fit: cover;
   flex-shrink: 0;
 }
-.user-badge {
-  margin-left: auto;
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(251,146,60,0.15);
-  color: #fb923c;
-  font-weight: 600;
-}
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -504,7 +482,7 @@ onBeforeUnmount(() => {
 .sidebar__bottom {
   margin-top: auto;
   padding: 8px 12px 12px;
-  /* 固定在底部：账号/登录、设置、主题切换三项始终可见，不随歌单滚动 */
+  /* 固定在底部：设置、主题切换始终可见，不随歌单滚动 */
   position: sticky;
   bottom: 0;
   z-index: 2;

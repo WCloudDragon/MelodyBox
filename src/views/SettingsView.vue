@@ -61,6 +61,19 @@
           </div>
           <svg class="menu-item__arrow" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>
         </button>
+        <button class="menu-item" v-ripple @click="page = 'weather'">
+          <div class="menu-item__left">
+            <span class="menu-item__icon" style="color: #fbbf24">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>
+              </svg>
+            </span>
+            <div class="menu-item__text">
+              <span class="menu-item__title">天气</span>
+            </div>
+          </div>
+          <svg class="menu-item__arrow" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>
+        </button>
         <button class="menu-item" v-ripple @click="page = 'ai'">
           <div class="menu-item__left">
             <span class="menu-item__icon" style="color: #818cf8">
@@ -455,6 +468,48 @@
       </div>
     </template>
 
+    <!-- 二级页：天气 -->
+    <template v-if="page === 'weather'">
+      <ListPageHeader title="天气" :show-play-mode="false" show-back :back-handler="() => page = 'menu'" />
+      <div class="settings-group">
+        <div class="settings-group__title">和风天气 API</div>
+        <section class="settings-card">
+          <div class="setting-row setting-row--stack">
+            <span class="setting-title">私钥</span>
+            <el-input
+              v-model="settingsStore.weatherPrivateKey"
+              placeholder="Ed25519 私钥 PEM（-----BEGIN PRIVATE KEY-----...）"
+              type="textarea"
+              :rows="3"
+            />
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-title">凭据 ID</span>
+            <el-input v-model="settingsStore.weatherCredentialId" placeholder="Credential ID（kid）" />
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-title">项目 ID</span>
+            <el-input v-model="settingsStore.weatherProjectId" placeholder="Project ID（sub）" />
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span class="setting-title">API Host</span>
+            <el-input v-model="settingsStore.weatherApiHost" placeholder="xxxxx.qweatherapi.com" />
+          </div>
+          <div class="setting-row">
+            <span class="setting-value weather-hint">
+              和风天气 Ed25519 JWT 认证配置，免费申请：
+              <a class="weather-link" href="https://dev.qweather.com" @click.prevent="openWeatherSite">dev.qweather.com</a>
+            </span>
+            <el-button type="primary" :loading="weatherSaving" v-ripple @click="saveWeatherConfig">保存</el-button>
+          </div>
+          <div class="setting-row setting-row--stack">
+            <span v-if="weatherSaved" class="setting-value setting-value--success">已保存，首页将显示天气推荐卡片</span>
+            <span v-else class="setting-value">填写后首页将根据当前天气和位置推荐合适的音乐</span>
+          </div>
+        </section>
+      </div>
+    </template>
+
     <!-- 二级页：AI 推荐 -->
     <template v-if="page === 'ai'">
       <ListPageHeader title="AI 推荐" :show-play-mode="false" show-back :back-handler="() => page = 'menu'" />
@@ -583,10 +638,11 @@
 <script setup>
 defineOptions({ name: 'SettingsView' })
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '@/stores/settings'
 import { usePerformanceStore } from '@/stores/performance'
 import { useScrollMemory } from '@/composables/useScrollMemory'
+import { apiUrl } from '@/config/api'
 import ListPageHeader from '@/components/music/ListPageHeader.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
 import { LICENSE_GROUPS, LICENSE_TOTAL } from '@/data/openSourceLicenses'
@@ -597,7 +653,19 @@ import appIcon from '@/assets/app-icon-128.png'
 const settingsStore = useSettingsStore()
 const perf = usePerformanceStore()
 const router = useRouter()
-const page = ref('menu')
+const route = useRoute()
+// 二级页白名单：支持 /settings?page=weather 直达（首页未配置天气时跳转）
+const SETTINGS_PAGES = new Set(['appearance', 'player', 'desktopLyric', 'system', 'ai', 'about', 'licenses', 'weather'])
+function pageFromQuery() {
+  const q = String(route.query.page || '')
+  return SETTINGS_PAGES.has(q) ? q : ''
+}
+const page = ref(pageFromQuery() || 'menu')
+// keep-alive 缓存时路由 query 变化不会重新执行 setup，需监听同步
+watch(() => route.query.page, () => {
+  if (route.path !== '/settings') return
+  page.value = pageFromQuery() || 'menu'
+})
 
 // 鼠标侧键 / 系统返回：先逐级退回设置子页（许可页回关于，其余回菜单）。
 // 用 window 事件而不是模块注册表，避免开发态 HMR 造成注册表实例不一致。
@@ -851,8 +919,48 @@ async function redetectRefresh() {
   await settingsStore.detectRefreshRate()
 }
 
+// ==================== 天气 API 配置 ====================
+
+const weatherSaving = ref(false)
+const weatherSaved = ref(false)
+
+function openWeatherSite() {
+  const url = 'https://dev.qweather.com'
+  if (window.electronAPI?.openExternal) {
+    window.electronAPI.openExternal(url)
+    return
+  }
+  window.open(url, '_blank', 'noopener')
+}
+
+async function saveWeatherConfig() {
+  weatherSaving.value = true
+  weatherSaved.value = false
+  try {
+    const res = await fetch(apiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        weatherPrivateKey: settingsStore.weatherPrivateKey || '',
+        weatherCredentialId: settingsStore.weatherCredentialId || '',
+        weatherProjectId: settingsStore.weatherProjectId || '',
+        weatherApiHost: settingsStore.weatherApiHost || 'api.qweather.com',
+      }),
+    })
+    if (!res.ok) throw new Error('failed')
+    weatherSaved.value = true
+    ElMessage.success('天气 API 配置已保存')
+    const { useWeatherStore } = await import('@/stores/weather')
+    useWeatherStore().refreshWeather()
+    setTimeout(() => { weatherSaved.value = false }, 3000)
+  } catch {
+    ElMessage.error('保存失败')
+  } finally {
+    weatherSaving.value = false
+  }
+}
+
 // ==================== AI 模型路径 ====================
-import { apiUrl } from '@/config/api'
 
 const modelDirInput = ref('')
 const modelDefaultPath = ref('')
@@ -1018,6 +1126,9 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 .model-path-text {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.weather-hint { line-height: 1.6; }
+.weather-link { color: var(--accent-color); text-decoration: none; }
+.weather-link:hover { text-decoration: underline; }
 
 /* 取值项：整行可点，右侧显示当前值与箭头 */
 .setting-value--pick { display: inline-flex; align-items: center; gap: 6px; }

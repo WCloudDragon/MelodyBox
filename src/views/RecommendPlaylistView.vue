@@ -12,8 +12,9 @@
       class="recommend-header"
       v-if="headerInfo"
     >
-      <div class="recommend-header__cover" :style="{ background: headerInfo.gradient }">
-        <span class="recommend-header__icon">{{ headerInfo.icon }}</span>
+      <div class="recommend-header__cover">
+        <img v-if="headerCover" :src="headerCover" class="recommend-header__cover-img" alt="" />
+        <el-icon v-else size="48"><Headset /></el-icon>
       </div>
       <div class="recommend-header__info">
         <h2 class="page-content-title">{{ headerInfo.title }}</h2>
@@ -116,15 +117,6 @@ function _writeDerivedCover(mode, mood, firstTrack) {
   aiStore.updateCoverFromRecommend(mode, mood, firstTrack)
 }
 
-// 标题映射
-const TITLE_MAP = {
-  comprehensive: '每日推荐',
-  language: '语言推荐',
-  mood: '情绪推荐',
-  hidden_gem: '冷门宝藏',
-  weather: '天气推荐',
-}
-
 const LANG_LABELS = {
   zh: '中文', ja: '日语', en: '英语', ko: '韩语',
   de: '德语', ru: '俄语', fr: '法语', es: '西班牙语',
@@ -136,24 +128,8 @@ const MOOD_LABELS = {
   upbeat: '动感', fresh: '清新', romantic: '浪漫', inspire: '励志',
 }
 
-const MOOD_ICONS = {
-  sad: '😢', energetic: '🔥', calm: '🌙',
-  upbeat: '💃', fresh: '🍃', romantic: '💕', inspire: '🌟',
-}
-
-const MOOD_GRADIENTS = {
-  sad: 'linear-gradient(135deg, #2c3e50, #4a6741)',
-  energetic: 'linear-gradient(135deg, #e74c3c, #e67e22)',
-  calm: 'linear-gradient(135deg, #2c3e50, #3498db)',
-  upbeat: 'linear-gradient(135deg, #e91e63, #9c27b0)',
-  fresh: 'linear-gradient(135deg, #27ae60, #2ecc71)',
-  romantic: 'linear-gradient(135deg, #e91e63, #f06292)',
-  inspire: 'linear-gradient(135deg, #ff9800, #ffc107)',
-}
-
 const headerInfo = computed(() => {
   const mode = route.query.mode || 'comprehensive'
-  const title = TITLE_MAP[mode] || '推荐'
   const lang = route.query.lang
   const mood = route.query.mood
 
@@ -162,8 +138,6 @@ const headerInfo = computed(() => {
     return {
       title: `${label}推荐`,
       subtitle: `为你精选${label}歌曲`,
-      icon: '🎵',
-      gradient: 'linear-gradient(135deg, #6366f1, #818cf8)',
     }
   }
 
@@ -171,8 +145,6 @@ const headerInfo = computed(() => {
     return {
       title: mode === 'weather' ? '天气推荐' : `${MOOD_LABELS[mood] || mood}推荐`,
       subtitle: mode === 'weather' ? '根据当前天气为你推荐' : `为你精选${MOOD_LABELS[mood] || mood}歌曲`,
-      icon: MOOD_ICONS[mood] || '🎵',
-      gradient: MOOD_GRADIENTS[mood] || 'linear-gradient(135deg, #6366f1, #818cf8)',
     }
   }
 
@@ -180,8 +152,6 @@ const headerInfo = computed(() => {
     return {
       title: '冷门宝藏',
       subtitle: '那些被忽视的好歌',
-      icon: '💎',
-      gradient: 'linear-gradient(135deg, #7c3aed, #a78bfa)',
     }
   }
 
@@ -190,18 +160,17 @@ const headerInfo = computed(() => {
     return {
       title: '相似歌曲',
       subtitle: srcTitle ? `与「${srcTitle}」风格相近` : '根据当前歌曲找相似',
-      icon: '🎯',
-      gradient: 'linear-gradient(135deg, #f59e0b, #fbbf24)',
     }
   }
 
   return {
     title: '每日推荐',
     subtitle: '根据你的听歌偏好',
-    icon: '✨',
-    gradient: 'linear-gradient(135deg, #6366f1, #818cf8)',
   }
 })
+
+// 头部封面：取推荐列表第一首带封面的歌
+const headerCover = computed(() => tracks.value.find(t => t.cover)?.cover || null)
 
 function normalizeTracks(data) {
   return data.map(t => {
@@ -294,8 +263,11 @@ watch(() => route.fullPath, fetchRecommendations, { immediate: true })
   width: 200px; height: 200px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  overflow: hidden;
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
 }
-.recommend-header__icon { font-size: 52px; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.3)); }
+.recommend-header__cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .recommend-header__info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .recommend-header__info p { color: var(--text-tertiary); margin: 0 0 2px; font-size: 14px; }
 /* 操作按钮：靠左下、横向排布 */

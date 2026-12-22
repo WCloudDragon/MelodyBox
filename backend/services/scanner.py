@@ -953,13 +953,13 @@ def scan_and_store(db_conn, dir_paths, progress_callback=None):
 # ==================== 封面 GC：跨库引用并集 ====================
 # covers/ 与 thumbs/ 是所有 MelodyBox 数据库共享的（开发版、便携版、多份安装
 # 各自有 melodybox.db，却指向同一个 %LOCALAPPDATA%/melodybox 缓存目录）。
-# 只按"当前连接的库"判定孤儿，会把其它库仍在引用的封面删掉——云端曲库尤其
-# 容易中招（开发库 cloud_songs 为 0 时，便携版的云端封面会被整批清空）。
+# 只按"当前连接的库"判定孤儿，会把其它库仍在引用的封面删掉（例如开发库与
+# 便携版各自有库，开发库缺少某首歌的引用时，便携版的封面会被整批清空）。
 # 因此孤儿判定改为：当前库 ∪ 注册表中登记过的其它数据库。
 
 _DB_REGISTRY_FILENAME = 'db_registry.json'
 # 引用封面的表：缺表的旧库自动跳过
-_COVER_SOURCE_TABLES = ('songs', 'albums', 'cloud_songs', 'orphaned_playlist_songs')
+_COVER_SOURCE_TABLES = ('songs', 'albums', 'orphaned_playlist_songs')
 
 
 def _get_shared_data_dir():
@@ -1067,13 +1067,6 @@ def _gc_orphan_covers(cursor, keep_tmp=False):
             "UNION SELECT DISTINCT cover_url FROM albums WHERE cover_url != ''"
         )
         keep |= {os.path.basename(row['cover_url']) for row in cursor.fetchall()}
-        # 云端歌曲封面与本地共用同一缓存目录，必须纳入引用集合
-        try:
-            cursor.execute(
-                "SELECT DISTINCT cover_url FROM cloud_songs WHERE cover_url != ''")
-            keep |= {os.path.basename(row['cover_url']) for row in cursor.fetchall()}
-        except Exception:
-            pass  # 老库无 cloud_songs 表时跳过该来源
         # 失效歌单条目的封面快照同样被引用（歌单页"文件缺失"灰行要显示封面）
         try:
             cursor.execute(

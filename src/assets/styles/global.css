@@ -178,6 +178,9 @@
   --accent-color: #ba5734;
   --accent-color-rgb: 186, 87, 52;
   --accent-bg: rgba(186, 87, 52, 0.12);
+  --accent-color-10: rgba(186, 87, 52, 0.1);
+  --accent-color-30: rgba(186, 87, 52, 0.3);
+  --border-hover: rgba(255, 255, 255, 0.15);
   --hover-bg: rgba(255, 255, 255, 0.05);
   --hover-bg-strong: rgba(255, 255, 255, 0.1);
   --scrollbar-thumb: rgba(255, 255, 255, 0.2);
@@ -199,6 +202,7 @@
   --bg-secondary: #f3f3f3;
   --bg-tertiary: #ededed;
   --border-color: rgba(0, 0, 0, 0.1);
+  --border-hover: rgba(0, 0, 0, 0.2);
   --text-primary: #111;
   --text-secondary: #444;
   --text-tertiary: #777;
@@ -264,6 +268,8 @@ button, input, textarea, select, optgroup, option {
 :root {
   --el-font-family: 'MiSans VF', -apple-system, BlinkMacSystemFont, 'Segoe UI',
     'PingFang SC', 'Microsoft YaHei', sans-serif;
+  /* EP 主色跟随应用主题色（进度条等依赖 --el-color-primary 的组件） */
+  --el-color-primary: var(--accent-color);
 }
 
 /* 按钮 - 默认 */
@@ -330,7 +336,7 @@ button, input, textarea, select, optgroup, option {
   border: 1px solid var(--border-color);
   border-radius: 8px !important;
 }
-.el-input__wrapper:hover { border-color: rgba(255, 255, 255, 0.15); }
+.el-input__wrapper:hover { border-color: var(--border-hover); }
 .el-input__wrapper.is-focus { border-color: var(--accent-color) !important; }
 .el-input__inner { color: var(--text-primary) !important; }
 .el-input__inner::placeholder { color: var(--text-tertiary) !important; }
@@ -427,6 +433,10 @@ button, input, textarea, select, optgroup, option {
 /* 滑块 */
 .el-slider__bar { background-color: var(--accent-color) !important; }
 .el-slider__button { border-color: var(--accent-color) !important; }
+
+/* 进度条（性能基准测试等）：轨道与填充跟随主题色/深浅色 */
+.el-progress-bar__outer { background-color: var(--hover-bg-strong) !important; }
+.el-progress-bar__inner { background-color: var(--accent-color) !important; }
 
 /* Radio Button */
 .el-radio-button__inner {

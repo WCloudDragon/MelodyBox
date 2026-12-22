@@ -88,8 +88,8 @@ function itemClass(item) {
 
 .progress-item {
   position: relative;
-  background: var(--bg-primary, #1e1e2e);
-  border: 1px solid var(--border-color, rgba(255,255,255,0.08));
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 12px 14px;
   pointer-events: auto;
@@ -102,7 +102,7 @@ function itemClass(item) {
 .progress-item.is-error   { border-color: rgba(239,68,68,0.3); }
 .progress-item.is-success { border-color: rgba(34,197,94,0.3); }
 .progress-item.is-warning { border-color: rgba(251,191,36,0.3); }
-.progress-item.is-info    { border-color: rgba(99,102,241,0.3); }
+.progress-item.is-info    { border-color: var(--accent-color-30); }
 
 .progress-item__header {
   display: flex;
@@ -113,18 +113,18 @@ function itemClass(item) {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  color: var(--accent-color, #6366f1);
+  color: var(--accent-color);
 }
 .icon--done    { color: #22c55e; }
 .icon--success { color: #22c55e; }
 .icon--error   { color: #ef4444; }
 .icon--warning { color: #fbbf24; }
-.icon--info    { color: #6366f1; }
+.icon--info    { color: var(--accent-color); }
 
 .progress-item__title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-primary, #e0e0e0);
+  color: var(--text-primary);
   flex: 1;
   white-space: nowrap;
   overflow: hidden;
@@ -132,20 +132,20 @@ function itemClass(item) {
 }
 .progress-item__count {
   font-size: 11px;
-  color: var(--text-tertiary, #888);
+  color: var(--text-tertiary);
   flex-shrink: 0;
 }
 
 .progress-item__bar {
   height: 4px;
-  background: rgba(255,255,255,0.08);
+  background: var(--hover-bg-strong);
   border-radius: 2px;
   overflow: hidden;
   margin: 6px 0 4px;
 }
 .progress-item__fill {
   height: 100%;
-  background: var(--accent-color, #6366f1);
+  background: var(--accent-color);
   border-radius: 2px;
   transition: width 0.3s ease;
 }
@@ -153,7 +153,7 @@ function itemClass(item) {
 
 .progress-item__path {
   font-size: 11px;
-  color: var(--text-tertiary, #888);
+  color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -164,8 +164,8 @@ function itemClass(item) {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255,255,255,0.15);
-  border-top-color: var(--accent-color, #6366f1);
+  border: 2px solid var(--hover-bg-strong);
+  border-top-color: var(--accent-color);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

@@ -1,4 +1,4 @@
-from flask import Flask, g, send_from_directory
+from flask import Flask, g
 from flask_cors import CORS
 from config.config import Config
 import os
@@ -31,10 +31,10 @@ from config.recommend_config import TEXT_VECTOR_VERSION, AUDIO_VECTOR_VERSION
 
 def _migrate_legacy_vectors(conn, cursor):
     """
-    存量迁移：把旧版 songs / cloud_songs 表中 embedding、audio_embedding
+    存量迁移：把旧版 songs 表中 embedding、audio_embedding
     BLOB 一次性复制到 song_vectors 表（幂等，已存在的行跳过）。
     """
-    for table, source in (('songs', 'local'), ('cloud_songs', 'cloud')):
+    for table, source in (('songs', 'local'),):
         try:
             cursor.execute(
                 f'SELECT id, embedding, audio_embedding FROM {table} '
@@ -62,7 +62,7 @@ def _migrate_legacy_vectors(conn, cursor):
 
 
 def init_db(app):
-    """初始化 SQLite 数据库和全部 23 张表"""
+    """初始化 SQLite 数据库与全部数据表"""
     db_path = app.config['DB_PATH']
     db_dir = os.path.dirname(db_path)
     if db_dir and not os.path.exists(db_dir):
@@ -301,7 +301,7 @@ def init_db(app):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL UNIQUE,
             theme TEXT DEFAULT 'light',
-            accent_color TEXT DEFAULT '#6366f1',
+            accent_color TEXT DEFAULT '#ba5734',
             blur_strength TEXT DEFAULT '10px',
             follow_system_theme INTEGER DEFAULT 0,
             show_lyrics INTEGER DEFAULT 1,
@@ -439,20 +439,7 @@ def init_db(app):
         )
     ''')
 
-    # ========== 15. admin_logs ==========
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS admin_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            action TEXT NOT NULL,
-            target TEXT DEFAULT '',
-            detail TEXT DEFAULT '',
-            created_at TEXT DEFAULT (datetime('now','localtime')),
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        )
-    ''')
-
-    # ========== 16. scan_directories ==========
+    # ========== 15. scan_directories ==========
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS scan_directories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -537,147 +524,10 @@ def init_db(app):
         try: conn.executescript(mig)
         except sqlite3.OperationalError: pass
 
-    # ========== 21. membership_plans（会员方案，管理端可调价/上下架）==========
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS membership_plans (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            price REAL NOT NULL DEFAULT 0,
-            duration_days INTEGER NOT NULL DEFAULT 30,
-            is_active INTEGER DEFAULT 1,
-            sort_order INTEGER DEFAULT 0,
-            created_at TEXT DEFAULT (datetime('now','localtime')),
-            updated_at TEXT DEFAULT (datetime('now','localtime'))
-        )
-    ''')
-
-    # ========== 22. membership_orders（模拟购买订单记录）==========
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS membership_orders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            plan_id INTEGER NOT NULL,
-            amount REAL NOT NULL DEFAULT 0,
-            status TEXT DEFAULT 'paid',
-            created_at TEXT DEFAULT (datetime('now','localtime')),
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY (plan_id) REFERENCES membership_plans(id)
-        )
-    ''')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_user ON membership_orders(user_id, created_at DESC)')
-
-    # 默认会员方案（首次初始化时写入）
-    cursor.execute('SELECT COUNT(*) FROM membership_plans')
-    if cursor.fetchone()[0] == 0:
-        cursor.execute(
-            "INSERT INTO membership_plans (name, price, duration_days, is_active, sort_order) "
-            "VALUES ('vip', 15, 30, 1, 1)"
-        )
-        cursor.execute(
-            "INSERT INTO membership_plans (name, price, duration_days, is_active, sort_order) "
-            "VALUES ('svip', 30, 90, 1, 2)"
-        )
-
-    # 存量迁移：旧版 songs/cloud_songs 表中的 embedding 列 → song_vectors
+    # 存量迁移：旧版 songs 表中的 embedding 列 → song_vectors
     _migrate_legacy_vectors(conn, cursor)
 
-    # ========== 23. cloud_songs（管理员云端曲库）==========
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS cloud_songs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            artist TEXT DEFAULT '',
-            album TEXT DEFAULT '',
-            file_path TEXT NOT NULL UNIQUE,
-            cover_url TEXT DEFAULT '',
-            lyrics TEXT DEFAULT '',
-            year INTEGER DEFAULT 0,
-            genre TEXT DEFAULT '',
-            duration REAL DEFAULT 0,
-            bitrate INTEGER DEFAULT 0,
-            sample_rate INTEGER DEFAULT 0,
-            bit_depth INTEGER DEFAULT 0,
-            quality TEXT DEFAULT '',
-            file_size INTEGER DEFAULT 0,
-            file_mtime REAL DEFAULT 0,
-            fingerprint TEXT DEFAULT '',
-            lang TEXT DEFAULT '',
-            embedding BLOB DEFAULT NULL,
-            audio_embedding BLOB DEFAULT NULL,
-            created_at TEXT DEFAULT (datetime('now','localtime'))
-        )
-    ''')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_cloud_fingerprint ON cloud_songs(fingerprint)')
-
-    # cloud_songs 状态列（online / offline）
-    try:
-        cursor.execute("ALTER TABLE cloud_songs ADD COLUMN status TEXT DEFAULT 'online' CHECK(status IN ('online','offline'))")
-    except Exception:
-        pass  # 列已存在
-
-    # 兼容旧表（早期版本可能缺少这些列）
-    for col_def in [
-        "cover_url TEXT DEFAULT ''",
-        "lyrics TEXT DEFAULT ''",
-        "bit_depth INTEGER DEFAULT 0",
-        "quality TEXT DEFAULT ''",
-        "file_mtime REAL DEFAULT 0",
-    ]:
-        try:
-            cursor.execute(f'ALTER TABLE cloud_songs ADD COLUMN {col_def}')
-        except Exception:
-            pass  # 列已存在
-    # 修复已有行的 NULL 状态
-    cursor.execute("UPDATE cloud_songs SET status = 'online' WHERE status IS NULL")
-
-    # ========== cloud_metadata ==========
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS cloud_metadata (
-            cloud_song_id INTEGER PRIMARY KEY REFERENCES cloud_songs(id) ON DELETE CASCADE,
-            title TEXT DEFAULT NULL,
-            artist TEXT DEFAULT NULL,
-            album TEXT DEFAULT NULL,
-            genre TEXT DEFAULT NULL,
-            cover_url TEXT DEFAULT NULL,
-            lyrics TEXT DEFAULT NULL,
-            updated_at TEXT DEFAULT (datetime('now','localtime'))
-        )
-    ''')
-    # 兼容旧表：确保列存在
-    for col in ['title', 'artist', 'album', 'genre', 'cover_url', 'lyrics']:
-        try:
-            cursor.execute(f'ALTER TABLE cloud_metadata ADD COLUMN {col} TEXT DEFAULT NULL')
-        except Exception:
-            pass
-
-    # all_songs VIEW：统一本地 + 云端歌曲（仅上架 + COALESCE 覆盖元数据）
-    cursor.execute('DROP VIEW IF EXISTS all_songs')
-    cursor.execute('''
-        CREATE VIEW all_songs AS
-        SELECT id, title, artist, album, file_path, cover_url, lyrics,
-               genre, year, duration, lang, fingerprint, embedding, audio_embedding,
-               quality,
-               'local' AS source
-        FROM songs
-        UNION ALL
-        SELECT cs.id,
-               COALESCE(cm.title, cs.title) AS title,
-               COALESCE(cm.artist, cs.artist) AS artist,
-               COALESCE(cm.album, cs.album) AS album,
-               cs.file_path,
-               COALESCE(cm.cover_url, cs.cover_url) AS cover_url,
-               COALESCE(cm.lyrics, cs.lyrics) AS lyrics,
-               COALESCE(cm.genre, cs.genre) AS genre,
-               cs.year, cs.duration, cs.lang, cs.fingerprint,
-               cs.embedding, cs.audio_embedding,
-               cs.quality,
-               'cloud' AS source
-        FROM cloud_songs cs
-        LEFT JOIN cloud_metadata cm ON cm.cloud_song_id = cs.id
-        WHERE cs.status = 'online'
-    ''')
-
-    # ========== 24. favorites（我的收藏：本地 + 云端歌曲）==========
+    # ========== 21. favorites（我的收藏）==========
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS favorites (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -691,18 +541,26 @@ def init_db(app):
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_fav_user ON favorites(user_id)')
 
-    # ========== 25. 系统收藏歌单（初始化 + 老收藏迁移）==========
-    # 首次运行：必须先创建默认管理员，否则下面 user_id=1 的系统歌单会触发外键约束失败
-    cursor.execute('SELECT COUNT(*) FROM users')
-    if cursor.fetchone()[0] == 0:
-        from werkzeug.security import generate_password_hash
-        # 显式指定 id=1：全站大量数据（歌单/设置/收藏/画像/事件）都以 user_id=1
-        # 作为默认用户，若 AUTOINCREMENT 序列未复位会插入 id>1，随后写 user_id=1 触发外键失败
-        cursor.execute(
-            'INSERT INTO users (id, username, password_hash, email, role) VALUES (?, ?, ?, ?, ?)',
-            (1, 'admin', generate_password_hash('admin123'), 'admin@melodybox.local', 'admin')
-        )
+    # ========== 22. 单用户占位行 + 废弃表清理 ==========
+    # 个人本地播放器：全站数据固定归属 user_id=1；users 表因外键约束保留，
+    # 仅保留 id=1 占位行，不再提供账号注册/登录。
+    cursor.execute('DELETE FROM users WHERE id != 1')
+    cursor.execute(
+        "INSERT OR IGNORE INTO users (id, username, password_hash, email, role) "
+        "VALUES (1, 'local', '', '', 'user')"
+    )
+    cursor.execute(
+        "UPDATE users SET username = 'local', password_hash = '', email = '', role = 'user' "
+        "WHERE id = 1"
+    )
 
+    # 幂等清理已废弃的云端曲库 / 会员 / 管理日志表与统一视图
+    cursor.execute('DROP VIEW IF EXISTS all_songs')
+    for _table in ('membership_orders', 'membership_plans', 'admin_logs',
+                   'cloud_metadata', 'cloud_songs'):
+        cursor.execute(f'DROP TABLE IF EXISTS {_table}')
+
+    # ========== 23. 系统收藏歌单（初始化 + 老收藏迁移）==========
     # "我的收藏"（is_system=1）不可删除、置顶歌单区；旧 favorites 表的本地收藏迁移进来。
     cursor.execute('SELECT id FROM playlists WHERE is_system = 1 AND user_id = 1 LIMIT 1')
     sys_row = cursor.fetchone()
@@ -712,7 +570,7 @@ def init_db(app):
             "VALUES (1, '我的收藏', '收藏的歌曲会出现在这里', 1)"
         )
         sys_playlist_id = cursor.lastrowid
-        # 迁移旧收藏：仅本地歌曲（云端歌曲无 songs.id 对应，舍弃）
+        # 迁移旧收藏：仅本地歌曲
         cur_fav = conn.execute(
             "SELECT song_id FROM favorites WHERE user_id = 1 AND source = 'local' ORDER BY id DESC"
         )
@@ -725,22 +583,6 @@ def init_db(app):
     conn.commit()
     cursor.close()
     conn.close()
-
-    # 首次运行：创建默认管理员用户（已在系统歌单初始化前完成，这里兜底校验）
-    from werkzeug.security import generate_password_hash
-    conn2 = sqlite3.connect(db_path)
-    conn2.execute('PRAGMA foreign_keys = ON')
-    cur2 = conn2.cursor()
-    cur2.execute('SELECT COUNT(*) FROM users')
-    if cur2.fetchone()[0] == 0:
-        cur2.execute(
-            'INSERT INTO users (id, username, password_hash, email, role) VALUES (?, ?, ?, ?, ?)',
-            (1, 'admin', generate_password_hash('admin123'), 'admin@melodybox.local', 'admin')
-        )
-        conn2.commit()
-
-    cur2.close()
-    conn2.close()
 
 
 def get_db(app):
@@ -829,51 +671,24 @@ def create_app():
     init_db(app)
 
     from routes import music_bp
-    from routes.auth import auth_bp
     from routes.stats import stats_bp
     from routes.playlist import playlist_bp
     from routes.settings import settings_bp
     from routes.folders import folders_bp
     from routes.ai import ai_bp
-    from routes.cloud import cloud_bp
     from routes.weather import weather_bp
     from routes.lyrics import lyrics_bp
     from routes.analysis import analysis_bp
 
     app.register_blueprint(music_bp)
-    app.register_blueprint(auth_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(playlist_bp)
     app.register_blueprint(settings_bp)
     app.register_blueprint(folders_bp)
     app.register_blueprint(ai_bp)
-    app.register_blueprint(cloud_bp)
     app.register_blueprint(weather_bp)
     app.register_blueprint(lyrics_bp)
     app.register_blueprint(analysis_bp)
-
-    # ==================== B/S 管理端静态托管 ====================
-    # 管理端前端构建产物位于项目根目录 dist/（npm run build 生成 admin.html）
-    dist_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'dist'
-    )
-
-    @app.route('/admin')
-    @app.route('/admin/')
-    def serve_admin_console():
-        """浏览器访问的管理端入口（B/S）：http://<host>:5000/admin"""
-        admin_path = os.path.join(dist_dir, 'admin.html')
-        if not os.path.isfile(admin_path):
-            return jsonify({
-                'error': '管理端未构建，请先在 Code 目录执行 npm run build'
-            }), 404
-        return send_from_directory(dist_dir, 'admin.html')
-
-    @app.route('/assets/<path:filename>')
-    def serve_admin_assets(filename):
-        """管理端静态资源（JS/CSS/字体）"""
-        assets_dir = os.path.join(dist_dir, 'assets')
-        return send_from_directory(assets_dir, filename)
 
     @app.route('/api/health')
     def health():

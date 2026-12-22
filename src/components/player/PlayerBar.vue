@@ -6,7 +6,6 @@
          @mousemove="onProgressHover"
          @contextmenu.prevent="onProgressContextMenu"
          @mouseenter="progressHovered = true" @mouseleave="progressHovered = false">
-      <div class="progress-top__buffer" v-show="currentTrack?.source === 'cloud'" :style="{ width: bufferedPercent + '%' }"></div>
       <div class="progress-top__bg" :style="{ width: displayProgress + '%' }"></div>
       <div class="progress-top__time progress-top__time--current" v-show="progressHovered">
         {{ formatDuration(displayCurrentTime) }}
@@ -251,7 +250,7 @@ const player = usePlayerStore()
 const settingsStore = useSettingsStore()
 const router = useRouter()
 const { currentTrack, isPlaying, currentTime, duration, volume, isMuted,
-        playMode, progress, bufferedPercent, queue, hasNext, hasPrev, showDesktopLyrics, songChangeDirection } = storeToRefs(player)
+        playMode, progress, queue, hasNext, hasPrev, showDesktopLyrics, songChangeDirection } = storeToRefs(player)
 
 const progressHovered = ref(false)
 const showQueue = ref(false)
@@ -385,8 +384,8 @@ const playerBarMenuItems = computed(() => {
     { label: '跳转到专辑', action: 'goAlbum' },
     { label: '跳转到艺术家', action: 'goArtist', hasSubmenu: names.length > 1 },
   ]
-  // 相似推荐：仅本地歌曲可用
-  if (t && t.id != null && t.source !== 'cloud') {
+  // 相似推荐：需歌曲在库内有 ID
+  if (t && t.id != null) {
     items.push({ label: '相似推荐', action: 'goSimilar' })
   }
   items.push('-', { label: '音轨信息', action: 'trackInfo' })
@@ -589,20 +588,6 @@ function onVolumeWheel(e) {
   transition: background 0.4s;
   position: absolute;
   left: 0; top: 0;
-}
-/* 缓冲条：半透明主题色 + 前沿微光 */
-.progress-top__buffer {
-  position: absolute;
-  left: 0; top: 0;
-  height: 100%;
-  background: var(--accent-color);
-  opacity: 0.25;
-  border-radius: 0 2px 2px 0;
-  transition: width 0.3s ease-out, opacity 0.4s;
-  z-index: 0;
-}
-.progress-top:hover .progress-top__buffer {
-  opacity: 0.35;
 }
 .progress-top__time {
   position: absolute;
@@ -1018,7 +1003,6 @@ function onVolumeWheel(e) {
 .player-bar.panel-active .queue-count { background: #fff; color: var(--bg-primary); }
 .player-bar.panel-active .progress-top { background: rgba(255, 255, 255, 0.15); }
 .player-bar.panel-active .progress-top__bg { background: #fff; }
-.player-bar.panel-active .progress-top__buffer { background: #fff; opacity: 0.2; }
 .player-bar.panel-active .progress-top__time { color: rgba(255, 255, 255, 0.8); }
 .player-bar.panel-active .volume-btn { color: rgba(255, 255, 255, 0.8); }
 .player-bar.panel-active .volume-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.15); }

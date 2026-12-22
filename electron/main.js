@@ -683,29 +683,6 @@ ipcMain.handle('dialog:selectSingleFolder', async () => {
   return result.filePaths[0]
 })
 
-// 选择音频文件（多选，用于云端曲库管理）
-ipcMain.handle('dialog:selectAudioFiles', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: '选择音频文件',
-    properties: ['openFile', 'multiSelections'],
-    filters: [
-      { name: '音频文件', extensions: ['mp3', 'flac', 'wav', 'ogg', 'aac', 'm4a', 'wma', 'opus'] },
-      { name: '所有文件', extensions: ['*'] }
-    ]
-  })
-  return result.canceled ? [] : result.filePaths
-})
-
-// 选择文件夹（用于云端曲库管理，复用已有 selectFolder，这里加一个语义化别名）
-ipcMain.handle('dialog:selectFolderForCloud', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: '选择音乐文件夹',
-    properties: ['openDirectory']
-  })
-  if (result.canceled || result.filePaths.length === 0) return null
-  return result.filePaths[0]
-})
-
 // ==================== 文件路径转音频 URL ====================
 
 // 将本地文件路径转换为 HTTP 音频流 URL

@@ -102,8 +102,8 @@ class VectorStore:
         cursor = self.db.cursor()
         cursor.execute('''
             SELECT id, title, artist, album, cover_url, file_path, genre, year,
-                   duration, lang, lyrics, fingerprint, source, quality
-            FROM all_songs
+                   duration, lang, lyrics, fingerprint, 'local' AS source, quality
+            FROM songs
         ''')
         rows = [dict(r) for r in cursor.fetchall()]
         cursor.close()
