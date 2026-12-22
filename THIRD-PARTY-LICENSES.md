@@ -40,12 +40,9 @@ MelodyBox（以下简称"本软件"）为哈尔滨信息工程学院 2023 届软
 
 | 组件 | 许可 | 项目主页 |
 |---|---|---|
-| ONNX Runtime / DirectML EP | MIT | https://github.com/microsoft/onnxruntime |
-| fastembed | Apache-2.0 | https://github.com/qdrant/fastembed |
-| Transformers | Apache-2.0 | https://github.com/huggingface/transformers |
-| PyTorch | BSD 3-Clause | https://github.com/pytorch/pytorch |
-| multilingual-e5-large | MIT | https://huggingface.co/intfloat/multilingual-e5-large |
-| MERT-v1-95M | CC BY-NC 4.0 | https://huggingface.co/m-a-p/MERT-v1-95M |
+| ONNX Runtime / CUDA EP | MIT | https://github.com/microsoft/onnxruntime |
+| NVIDIA CUDA 运行库（pip 分发包） | NVIDIA 许可 | https://developer.nvidia.com/cuda-toolkit |
+| EmbeddingGemma 2 | Apache-2.0 | https://huggingface.co/google/embeddinggemma-2 |
 
 ## 4. 字体
 
@@ -71,11 +68,11 @@ MelodyBox（以下简称"本软件"）为哈尔滨信息工程学院 2023 届软
 字体文件 `assets/fonts/MiSansVF.ttf` 随前端资源打包分发，需保留上述字体许可声明，
 不得单独拆分销售或再授权。
 
-### 5.3 MERT-v1-95M（CC BY-NC 4.0）
+### 5.3 EmbeddingGemma 2（Apache-2.0）
 
-该模型采用"署名—非商业性使用"许可。本软件为毕业设计作品，属非商业用途，
-符合许可要求；模型权重**不随本安装包分发**，由用户在首次使用 AI 音频特征时自行下载。
-任何将本软件用于商业用途的行为，均须另行获得模型权利人的授权。
+该模型由 Google DeepMind 发布，采用 Apache-2.0 许可（允许商用、修改与再分发，需保留版权与许可声明）。
+模型权重**不随本安装包分发**，由用户在首次使用 AI 特征生成时从 HuggingFace（支持 `hf-mirror.com` 镜像）自行下载。
+项目主页：https://huggingface.co/google/embeddinggemma-2
 
 ### 5.4 和风天气 API
 

@@ -5,7 +5,7 @@ import os
 import sys
 
 # 国内网络环境自动使用 huggingface 镜像（hf-mirror.com）
-# 确保模型下载、fastembed 等组件不受 DNS 污染影响
+# 确保模型下载等组件不受 DNS 污染影响
 os.environ.setdefault('HF_ENDPOINT', 'https://hf-mirror.com')
 # Windows 下不支持软链接，关闭无关警告
 os.environ.setdefault('HF_HUB_DISABLE_SYMLINKS_WARNING', '1')
@@ -486,8 +486,10 @@ def init_db(app):
             source TEXT NOT NULL DEFAULT 'local',
             text_vec BLOB DEFAULT NULL,
             audio_vec BLOB DEFAULT NULL,
+            image_vec BLOB DEFAULT NULL,
             text_version INTEGER DEFAULT 0,
             audio_version INTEGER DEFAULT 0,
+            image_version INTEGER DEFAULT 0,
             updated_at TEXT DEFAULT (datetime('now','localtime')),
             PRIMARY KEY (song_id, source)
         )
@@ -515,6 +517,7 @@ def init_db(app):
             user_id INTEGER PRIMARY KEY,
             text_vec BLOB DEFAULT NULL,
             audio_vec BLOB DEFAULT NULL,
+            image_vec BLOB DEFAULT NULL,
             genre_dist TEXT DEFAULT '{}',
             lang_dist TEXT DEFAULT '{}',
             recent_ids TEXT DEFAULT '[]',
@@ -524,6 +527,15 @@ def init_db(app):
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
     ''')
+
+    # EmbeddingGemma 2 三模态扩展：旧库补齐封面图像向量列（SQLite ALTER 不支持 IF NOT EXISTS，静默忽略）
+    for mig in [
+        'ALTER TABLE song_vectors ADD COLUMN image_vec BLOB DEFAULT NULL',
+        'ALTER TABLE song_vectors ADD COLUMN image_version INTEGER DEFAULT 0',
+        'ALTER TABLE user_profiles ADD COLUMN image_vec BLOB DEFAULT NULL',
+    ]:
+        try: conn.executescript(mig)
+        except sqlite3.OperationalError: pass
 
     # ========== 21. membership_plans（会员方案，管理端可调价/上下架）==========
     cursor.execute('''

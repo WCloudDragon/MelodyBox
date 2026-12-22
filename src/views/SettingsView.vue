@@ -866,7 +866,7 @@ async function loadModelDir() {
     if (res.ok) {
       const data = await res.json()
       modelDirInput.value = data.model_cache_dir || ''
-      modelDefaultPath.value = data.default_path || '系统临时目录\\fastembed_cache'
+      modelDefaultPath.value = data.default_path || '%APPDATA%\\melodybox\\models'
     }
   } catch {}
 }

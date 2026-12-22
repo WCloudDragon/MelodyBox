@@ -11,7 +11,7 @@
 import threading
 import numpy as np
 
-from config.recommend_config import TEXT_VECTOR_VERSION, AUDIO_VECTOR_VERSION
+from config.recommend_config import TEXT_VECTOR_VERSION, AUDIO_VECTOR_VERSION, IMAGE_VECTOR_VERSION
 
 _generation = 0
 _lock = threading.Lock()
@@ -48,10 +48,12 @@ class VectorStore:
     """全库歌曲元数据 + 归一化向量矩阵，提供批量相似度查询。"""
 
     def __init__(self, db, text_version=TEXT_VECTOR_VERSION,
-                 audio_version=AUDIO_VECTOR_VERSION):
+                 audio_version=AUDIO_VECTOR_VERSION,
+                 image_version=IMAGE_VECTOR_VERSION):
         self.db = db
         self.text_version = text_version
         self.audio_version = audio_version
+        self.image_version = image_version
 
         self.songs = []            # list[dict] 全库歌曲（指纹去重后）
         self.id_to_song = {}
@@ -71,18 +73,26 @@ class VectorStore:
         self.audio_dim = 0
         self.audio_song_set = set()
 
+        # 封面图像向量
+        self.image_song_ids = None
+        self.image_matrix = None
+        self.image_index = {}
+        self.image_dim = 0
+        self.image_song_set = set()
+
     # ==================== 加载 ====================
 
     @classmethod
     def load(cls, db, text_version=TEXT_VECTOR_VERSION,
-             audio_version=AUDIO_VECTOR_VERSION):
+             audio_version=AUDIO_VECTOR_VERSION,
+             image_version=IMAGE_VECTOR_VERSION):
         """获取（或从缓存取）当前版本的向量存储。"""
-        key = (text_version, audio_version, _generation)
+        key = (text_version, audio_version, image_version, _generation)
         with _lock:
             cached = _cache.get(key)
         if cached is not None:
             return cached
-        store = cls(db, text_version, audio_version)
+        store = cls(db, text_version, audio_version, image_version)
         store._load()
         with _lock:
             _cache[key] = store
@@ -126,8 +136,8 @@ class VectorStore:
         placeholders = ','.join(['?'] * len(song_ids))
         cursor = self.db.cursor()
         cursor.execute(
-            f'''SELECT song_id, source, text_vec, audio_vec,
-                       text_version, audio_version
+            f'''SELECT song_id, source, text_vec, audio_vec, image_vec,
+                       text_version, audio_version, image_version
                 FROM song_vectors
                 WHERE song_id IN ({placeholders})''',
             song_ids
@@ -137,6 +147,7 @@ class VectorStore:
 
         text_map = {}
         audio_map = {}
+        image_map = {}
         for vr in vec_rows:
             key = (vr['song_id'], vr['source'])
             if (vr['text_vec'] is not None
@@ -145,9 +156,13 @@ class VectorStore:
             if (vr['audio_vec'] is not None
                     and vr['audio_version'] == self.audio_version):
                 audio_map[key] = np.frombuffer(vr['audio_vec'], dtype=np.float32)
+            if (vr['image_vec'] is not None
+                    and vr['image_version'] == self.image_version):
+                image_map[key] = np.frombuffer(vr['image_vec'], dtype=np.float32)
 
         self._build_text_matrix(songs, text_map)
         self._build_audio_matrix(songs, audio_map)
+        self._build_image_matrix(songs, image_map)
 
     def _build_text_matrix(self, songs, text_map):
         rows = [(s['id'], text_map[(s['id'], s['source'])])
@@ -189,6 +204,26 @@ class VectorStore:
         self.audio_index = {int(sid): i for i, sid in enumerate(ids)}
         self.audio_song_set = set(int(s) for s in ids)
 
+    def _build_image_matrix(self, songs, image_map):
+        rows = [(s['id'], image_map[(s['id'], s['source'])])
+                for s in songs if (s['id'], s['source']) in image_map]
+        if not rows:
+            return
+        dims = {v.shape[0] for _, v in rows}
+        dim = max(dims)
+        ids, vecs = [], []
+        for sid, v in rows:
+            if v.shape[0] == dim:
+                ids.append(sid)
+                vecs.append(v)
+        if not ids:
+            return
+        self.image_dim = dim
+        self.image_song_ids = np.array(ids, dtype=np.int64)
+        self.image_matrix = normalize_rows(np.stack(vecs))
+        self.image_index = {int(sid): i for i, sid in enumerate(ids)}
+        self.image_song_set = set(int(s) for s in ids)
+
     # ==================== 查询 ====================
 
     def has_text(self, sid):
@@ -196,6 +231,9 @@ class VectorStore:
 
     def has_audio(self, sid):
         return sid in self.audio_song_set
+
+    def has_image(self, sid):
+        return sid in self.image_song_set
 
     def text_embedding(self, sid):
         """返回已归一化的文本向量（copy），无则 None。"""
@@ -209,6 +247,12 @@ class VectorStore:
         if i is None:
             return None
         return self.audio_matrix[i].copy()
+
+    def image_embedding(self, sid):
+        i = self.image_index.get(sid)
+        if i is None:
+            return None
+        return self.image_matrix[i].copy()
 
     def text_similarity(self, query_vec):
         """与全库文本向量的余弦相似度，返回 {song_id: sim}。"""
@@ -224,6 +268,13 @@ class VectorStore:
         q = _l2(query_vec)
         sims = self.audio_matrix @ q
         return {int(sid): float(s) for sid, s in zip(self.audio_song_ids, sims)}
+
+    def image_similarity(self, query_vec):
+        if self.image_matrix is None or self.image_matrix.shape[0] == 0:
+            return {}
+        q = _l2(query_vec)
+        sims = self.image_matrix @ q
+        return {int(sid): float(s) for sid, s in zip(self.image_song_ids, sims)}
 
     def row_text_sims(self, sid):
         """指定歌曲与全库的文本相似度（MMR 用）。"""

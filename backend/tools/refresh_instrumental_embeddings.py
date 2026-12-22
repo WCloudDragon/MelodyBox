@@ -16,7 +16,7 @@ DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 def main():
     if not is_available():
-        print('错误: fastembed 未安装，请先运行: pip install fastembed')
+        print('错误: AI 依赖未安装，请先运行: pip install onnxruntime-gpu tokenizers pillow')
         sys.exit(1)
 
     db = sqlite3.connect(DB_PATH, timeout=30)

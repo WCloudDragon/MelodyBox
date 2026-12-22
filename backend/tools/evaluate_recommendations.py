@@ -82,6 +82,7 @@ def main():
         vs = VectorStore.load(db)
         text_parts = [vs.text_embedding(sid) for sid in train_ids if vs.has_text(sid)]
         audio_parts = [vs.audio_embedding(sid) for sid in train_ids if vs.has_audio(sid)]
+        image_parts = [vs.image_embedding(sid) for sid in train_ids if vs.has_image(sid)]
 
         if not text_parts:
             print('train 集合无向量，无法评估')
@@ -90,17 +91,20 @@ def main():
         text_vec = _l2(np.mean(np.stack(text_parts), axis=0).astype(np.float32))
         audio_vec = (_l2(np.mean(np.stack(audio_parts), axis=0).astype(np.float32))
                      if audio_parts else None)
+        image_vec = (_l2(np.mean(np.stack(image_parts), axis=0).astype(np.float32))
+                     if image_parts else None)
 
         # 写入评估用画像（version=99 标记，避免与真实画像混淆）
         cursor = db.cursor()
         cursor.execute(
             '''INSERT INTO user_profiles
-               (user_id, text_vec, audio_vec, genre_dist, lang_dist,
+               (user_id, text_vec, audio_vec, image_vec, genre_dist, lang_dist,
                 recent_ids, played_ids, version, updated_at)
-               VALUES (1, ?, ?, '{}', '{}', ?, ?, 99, datetime('now','localtime'))
+               VALUES (1, ?, ?, ?, '{}', '{}', ?, ?, 99, datetime('now','localtime'))
                ON CONFLICT(user_id) DO UPDATE SET
                  text_vec = excluded.text_vec,
                  audio_vec = excluded.audio_vec,
+                 image_vec = excluded.image_vec,
                  recent_ids = excluded.recent_ids,
                  played_ids = excluded.played_ids,
                  version = 99,
@@ -108,6 +112,7 @@ def main():
             (
                 text_vec.tobytes(),
                 audio_vec.tobytes() if audio_vec is not None else None,
+                image_vec.tobytes() if image_vec is not None else None,
                 json.dumps(train_ids),
                 json.dumps(train_ids),
             )

@@ -7,8 +7,11 @@ MelodyBox 推荐引擎统一配置
 
 # ==================== 向量版本 ====================
 # 模型或向量结构变化时 +1，旧版本向量会被标记为待重新生成
-TEXT_VECTOR_VERSION = 2
-AUDIO_VECTOR_VERSION = 3
+# v3/v4：文本与音频切换为 EmbeddingGemma 2（768 维）；IMAGE 为封面图像向量（EmbeddingGemma 2 视觉）
+# IMAGE v2：视觉 token 预算 280 → 140（压低显存峰值），旧封面向量需重新生成
+TEXT_VECTOR_VERSION = 3
+AUDIO_VECTOR_VERSION = 4
+IMAGE_VECTOR_VERSION = 2
 
 # ==================== 用户画像 ====================
 PROFILE_VERSION = 1
@@ -19,11 +22,11 @@ RECENT_EXCLUDE_DAYS = 7              # 最近 N 天听过的歌不重复推荐
 NEGATIVE_WEIGHT = 0.5                # 跳过/不喜欢的歌在画像向量中的负权重
 
 # ==================== 综合推荐 ====================
-COMPREHENSIVE_WEIGHTS = {'text': 0.40, 'audio': 0.30, 'genre': 0.15, 'lang': 0.15}
-COMPREHENSIVE_FALLBACK_WEIGHTS = {'text': 0.60, 'genre': 0.20, 'lang': 0.20}
+COMPREHENSIVE_WEIGHTS = {'text': 0.34, 'audio': 0.26, 'image': 0.10, 'genre': 0.15, 'lang': 0.15}
+COMPREHENSIVE_FALLBACK_WEIGHTS = {'text': 0.50, 'image': 0.10, 'genre': 0.20, 'lang': 0.20}
 
 # ==================== 相似歌曲 ====================
-SIMILAR_WEIGHTS = {'text': 0.50, 'audio': 0.50}
+SIMILAR_WEIGHTS = {'text': 0.40, 'audio': 0.40, 'image': 0.20}
 
 # ==================== 情绪推荐 ====================
 MOOD_WEIGHTS = {'text': 0.50, 'audio': 0.50}

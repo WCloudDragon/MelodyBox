@@ -50,12 +50,9 @@ export const LICENSE_GROUPS = [
     title: 'AI 推理与模型',
     items: [
       { name: 'ONNX Runtime', license: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
-      { name: 'ONNX Runtime DirectML', license: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
-      { name: 'fastembed', license: 'Apache-2.0', url: 'https://github.com/qdrant/fastembed' },
-      { name: 'Transformers', license: 'Apache-2.0', url: 'https://github.com/huggingface/transformers' },
-      { name: 'PyTorch', license: 'BSD 3-Clause', url: 'https://github.com/pytorch/pytorch' },
-      { name: 'multilingual-e5-large', license: 'MIT', url: 'https://huggingface.co/intfloat/multilingual-e5-large' },
-      { name: 'MERT-v1-95M', license: 'CC BY-NC 4.0', url: 'https://huggingface.co/m-a-p/MERT-v1-95M' }
+      { name: 'ONNX Runtime GPU', license: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
+      { name: 'NVIDIA CUDA 运行库', license: 'NVIDIA 许可', url: 'https://developer.nvidia.com/cuda-toolkit' },
+      { name: 'EmbeddingGemma 2', license: 'Apache-2.0', url: 'https://huggingface.co/google/embeddinggemma-2' }
     ]
   },
   {

@@ -40,8 +40,10 @@ export const useAiStore = defineStore('ai', () => {
   const embeddingStatus = ref({
     total: 0, done: 0, pending: 0, ready: false, st_available: null,
     mood_scores_ready: false, audio_done: 0, audio_total: 0,
+    image_done: 0, image_total: 0, image_processing: false, image_available: false,
     audio_available: false, audio_processing: false, text_processing: false,
     text_provider: 'idle', provider: 'cpu',
+    model_download: { status: 'idle', percent: 0 },
     e5_download: { status: 'idle', percent: 0 },
     mert_download: { status: 'idle', percent: 0 },
   })
@@ -317,7 +319,7 @@ export const useAiStore = defineStore('ai', () => {
       const st = embeddingStatus.value
       // 生成流程包含"情绪分数计算 + 模型释放"，generating 仍为 true 时继续轮询；
       // text_processing 也必须纳入判断，否则文本线程收尾期会被误判为已完成而提前停止轮询
-      if (st.pending === 0 && !st.text_processing && !st.audio_processing && !st.generating) {
+      if (st.pending === 0 && !st.text_processing && !st.audio_processing && !st.image_processing && !st.generating) {
         clearInterval(_embeddingPollTimer)
         _embeddingPollTimer = null
         if (onDone) onDone()

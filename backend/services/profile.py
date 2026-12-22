@@ -59,6 +59,7 @@ def _empty_profile(user_id=1):
         'user_id': user_id,
         'text_vec': None,
         'audio_vec': None,
+        'image_vec': None,
         'genre_dist': {},
         'lang_dist': {},
         'recent_ids': [],
@@ -129,6 +130,7 @@ def refresh_profile(db, user_id=1, vectors=None):
     # ---- 加权正样本向量（含时间衰减）----
     text_parts = []
     audio_parts = []
+    image_parts = []
     genre_counts = {}
     lang_counts = {}
     for e in positives:
@@ -141,6 +143,8 @@ def refresh_profile(db, user_id=1, vectors=None):
             text_parts.append((w, vectors.text_embedding(sid)))
         if vectors.has_audio(sid):
             audio_parts.append((w, vectors.audio_embedding(sid)))
+        if vectors.has_image(sid):
+            image_parts.append((w, vectors.image_embedding(sid)))
         genre = (song.get('genre') or '').strip()
         if genre:
             genre_counts[genre] = genre_counts.get(genre, 0) + w
@@ -156,6 +160,8 @@ def refresh_profile(db, user_id=1, vectors=None):
             text_parts.append((-w, vectors.text_embedding(sid)))
         if vectors.has_audio(sid):
             audio_parts.append((-w, vectors.audio_embedding(sid)))
+        if vectors.has_image(sid):
+            image_parts.append((-w, vectors.image_embedding(sid)))
 
     def _combine(parts):
         if not parts:
@@ -167,6 +173,7 @@ def refresh_profile(db, user_id=1, vectors=None):
 
     text_vec = _combine(text_parts)
     audio_vec = _combine(audio_parts)
+    image_vec = _combine(image_parts)
 
     total_w = sum(genre_counts.values()) or 1.0
     genre_dist = {g: round(c / total_w, 4) for g, c in genre_counts.items()}
@@ -205,6 +212,7 @@ def refresh_profile(db, user_id=1, vectors=None):
         'user_id': user_id,
         'text_vec': text_vec,
         'audio_vec': audio_vec,
+        'image_vec': image_vec,
         'genre_dist': genre_dist,
         'lang_dist': lang_dist,
         'recent_ids': recent_ids,
@@ -231,13 +239,14 @@ def _save_profile(db, profile):
     cursor = db.cursor()
     cursor.execute(
         '''UPDATE user_profiles
-           SET text_vec = ?, audio_vec = ?, genre_dist = ?, lang_dist = ?,
+           SET text_vec = ?, audio_vec = ?, image_vec = ?, genre_dist = ?, lang_dist = ?,
                recent_ids = ?, played_ids = ?, version = ?,
                updated_at = datetime('now','localtime')
            WHERE user_id = ?''',
         (
             profile['text_vec'].tobytes() if profile['text_vec'] is not None else None,
             profile['audio_vec'].tobytes() if profile['audio_vec'] is not None else None,
+            profile['image_vec'].tobytes() if profile.get('image_vec') is not None else None,
             json.dumps(profile['genre_dist'], ensure_ascii=False),
             json.dumps(profile['lang_dist'], ensure_ascii=False),
             json.dumps(profile['recent_ids']),
@@ -259,7 +268,7 @@ def get_profile(db, user_id=1, ensure=True):
         ensure_profile(db, user_id)
     cursor = db.cursor()
     cursor.execute(
-        '''SELECT text_vec, audio_vec, genre_dist, lang_dist,
+        '''SELECT text_vec, audio_vec, image_vec, genre_dist, lang_dist,
                   recent_ids, played_ids, version
            FROM user_profiles WHERE user_id = ?''',
         (user_id,)
@@ -286,6 +295,7 @@ def get_profile(db, user_id=1, ensure=True):
         'user_id': user_id,
         'text_vec': _load_vec(row['text_vec']),
         'audio_vec': _load_vec(row['audio_vec']),
+        'image_vec': _load_vec(row['image_vec']),
         'genre_dist': _load_json(row['genre_dist'], {}),
         'lang_dist': _load_json(row['lang_dist'], {}),
         'recent_ids': _load_json(row['recent_ids'], []),

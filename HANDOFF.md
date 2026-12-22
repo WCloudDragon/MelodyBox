@@ -18,7 +18,7 @@
 - 样式：CSS 变量集中在 `src/assets/styles/global.css`，含液态玻璃变量 `--glass-*`、深浅色主题。
 - 桌面端：Electron（main/preload 分离、contextIsolation）。
 - 后端：Flask + sqlite3 + numpy，推荐引擎在 `backend/services/`（embedding/vectors/recommender/profile），配置在 `backend/config/recommend_config.py`。
-- AI 模型：`intfloat/multilingual-e5-large`（文本 1024 维）、`MERT-v1-95M`（音频 768 维），用 fastembed/ONNX 加载，`backend/services/embedding.py`。
+- AI 模型：`EmbeddingGemma 2`（Apache-2.0，文本/音频编码器 int8 + 视觉编码器 int4，统一 768 维三模态：文本/音频/封面），onnxruntime-gpu（CUDA 优先，自动回退 CPU），`backend/services/embedding.py`。
 
 ## 3. 启动与构建
 

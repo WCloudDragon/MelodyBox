@@ -25,7 +25,7 @@ Config.DB_PATH = db_path
 from app import create_app
 app = create_app()
 
-# 防止情绪回退触发真实模型加载（2.2GB），冒烟测试中直接返回空
+# 防止情绪回退触发真实模型加载（EmbeddingGemma 2，约 760MB），冒烟测试中直接返回空
 def _no_model(*_a, **_k):
     raise RuntimeError('smoke test: model disabled')
 import services.embedding

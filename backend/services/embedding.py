@@ -1,113 +1,105 @@
 """
-Embedding 向量生成服务
+Embedding 向量生成服务（EmbeddingGemma 2 三模态版）
 
-使用 fastembed + intfloat/multilingual-e5-large 模型生成语义向量。
-- 1024 维，100+ 语言（中日英德俄韩全覆盖）
-- ONNX Runtime 推理，GPU 自动加速，无需 PyTorch
-
-依赖: pip install fastembed
+模型：google/embeddinggemma-2（onnx-community/embeddinggemma-2-ONNX 导出）
+- 文本 / 音频 / 封面图像统一映射到同一个 768 维向量空间
+- 量化方案 A：文本 backbone + 音频编码器 int8（q8），视觉编码器 int4（q4）
+- 模型目录：<model_dir>/embeddinggemma2/（默认 %APPDATA%/melodybox/models/embeddinggemma2）
+- ONNX Runtime 推理：CUDA > DirectML > CPU，失败自动回退 CPU
+- 仅在生成向量时按需加载，生成结束后由上层调用 unload_models 释放
 """
-
+import gc
+import math
 import os
-import time
 import threading
-import warnings
+import time
+
 import numpy as np
 
+_MODEL_DIM = 768
+_HIDDEN_SIZE = 512          # 多模态 soft token 维度（送入文本 backbone 的 features 宽度）
+_MODEL_NAME = 'google/embeddinggemma-2'
+_MODEL_HF_REPO = 'onnx-community/embeddinggemma-2-ONNX'
+_MODEL_DIR_NAME = 'embeddinggemma2'
+
+# 方案 A：文本 backbone + 音频 int8，视觉 int4
+_TEXT_ONNX = 'onnx/model_quantized.onnx'
+_VISION_ONNX = 'onnx/vision_encoder_q4.onnx'
+_AUDIO_ONNX = 'onnx/audio_encoder_quantized.onnx'
+
+# 必需文件与精确字节数（用于下载完整性校验；与 HF 仓库一致）
+_REQUIRED_FILES = {
+    'config.json': 5031,
+    'config_sentence_transformers.json': 1565,
+    'preprocessor_config.json': 560,
+    'processor_config.json': 1788,
+    'tokenizer.json': 32170510,
+    'tokenizer_config.json': 1599,
+    'onnx/audio_encoder_quantized.onnx': 249330,
+    'onnx/audio_encoder_quantized.onnx_data': 340058624,
+    'onnx/model_quantized.onnx': 495165,
+    'onnx/model_quantized.onnx_data': 313724928,
+    'onnx/vision_encoder_q4.onnx': 159400,
+    'onnx/vision_encoder_q4.onnx_data': 108957696,
+}
+_TOTAL_DOWNLOAD_MB = round(sum(_REQUIRED_FILES.values()) / 1024 / 1024, 1)
+_DOWNLOAD_BASE = f'https://hf-mirror.com/{_MODEL_HF_REPO}/resolve/main/'
+
+# 特殊 token id（与 config.json / tokenizer.json 一致）
+_BOS_ID = 2
+_EOS_ID = 1
+_PAD_ID = 0
+_IMAGE_TOKEN_ID = 258880
+_AUDIO_TOKEN_ID = 258881
+_BOI_ID = 255999
+_EOI_ID = 258882
+_BOA_ID = 256000
+_EOA_ID = 258883
+
 # 全局单例，延迟加载
-_MODEL = None
-_CPU_MODEL = None  # CPU 专用模型（并行编码时使用，避免与 GPU 模型冲突）
-_MODEL_DIM = 1024
-_MODEL_NAME = 'intfloat/multilingual-e5-large'
-# 模型在 HF 上的实际 ONNX 仓库（fastembed 会从这里下载）
-_MODEL_HF_REPO = 'qdrant/multilingual-e5-large-onnx'
-# 预计模型大小（ONNX ≈ 2.24GB）
-_FASTEMBED_OK = None
-_MODEL_PROVIDER = None  # 当前使用的推理后端，如 'CUDAExecutionProvider'
-_CACHE_DIR = None       # 用户自定义模型缓存目录
-_GPU_INSTALL_PENDING = False  # GPU 组件后台安装中
-_GENERATION_ACTIVE = False    # embedding 生成进行中（用于协调自动重启）
+_MODEL = None               # 文本 backbone ONNX InferenceSession
+_AUDIO_MODEL = None         # 音频编码器 ONNX InferenceSession
+_VISION_MODEL = None        # 视觉编码器 ONNX InferenceSession
+_CPU_MODEL = None           # CPU 回退：backbone（仅 CUDA 推理异常时懒加载）
+_CPU_AUDIO_MODEL = None     # CPU 回退：音频编码器
+_CPU_VISION_MODEL = None    # CPU 回退：视觉编码器
+_CPU_FALLBACK_LOCK = threading.Lock()
+_TOKENIZER = None
+_MODEL_PROVIDER = None      # 当前文本模型使用的推理后端列表
+_AUDIO_PROVIDER = None
+_VISION_PROVIDER = None
+_CACHE_DIR = None           # 用户自定义模型缓存目录
+_GENERATION_ACTIVE = False  # embedding 生成进行中标志
+
+_MODEL_INIT_LOCK = threading.Lock()
+_AUDIO_MODEL_INIT_LOCK = threading.Lock()
+_VISION_MODEL_INIT_LOCK = threading.Lock()
+_TOKENIZER_LOCK = threading.Lock()
+_DOWNLOAD_LOCK = threading.Lock()
 
 # 下载进度（模块级共享，供 API 轮询）
 _download_progress = {
     'status': 'idle',
     'percent': 0,
     'downloaded_mb': 0,
-    'total_mb': 0,
+    'total_mb': _TOTAL_DOWNLOAD_MB,
     'message': '',
 }
-_e5_downloaded = threading.Event()  # E5 模型就绪时 set()
+_downloaded = threading.Event()   # 模型文件全部就绪时 set()
+_download_failed = False
 
+
+# ==================== 缓存目录与下载 ====================
 
 def _resolve_cache_dir():
-    """解析 E5 模型缓存目录（统一到 Config.resolve_model_dir + e5 子目录）"""
+    """解析 EmbeddingGemma 2 模型目录（统一到 Config.resolve_model_dir + embeddinggemma2 子目录）"""
     from config.config import Config
     root = Config.resolve_model_dir()
-    return os.path.join(root, 'e5')
+    return os.path.join(root, _MODEL_DIR_NAME)
 
 
-def wait_for_e5_download(timeout=600):
-    """等待 E5 模型下载完成（供 worker 线程调用）"""
-    _e5_downloaded.wait(timeout=timeout)
-
-
-def is_available():
-    """检查 fastembed 是否可用"""
-    global _FASTEMBED_OK
-    if _FASTEMBED_OK is None:
-        try:
-            import fastembed  # noqa: F401
-            _FASTEMBED_OK = True
-        except ImportError:
-            _FASTEMBED_OK = False
-    return _FASTEMBED_OK
-
-
-def get_text_cpu_threads():
-    """文本推理的 CPU 线程数：逻辑核/4，限制在 2~8，给界面与音频解码留出余量。"""
-    logical = os.cpu_count() or 4
-    return max(2, min(8, max(1, logical // 4)))
-
-
-def is_text_model_cached():
-    """检查 E5 文本模型是否已下载到本地（不触发下载）"""
-    try:
-        cache_dir = _CACHE_DIR or _resolve_cache_dir()
-        slug = _MODEL_HF_REPO.replace('/', '--')
-        model_root = os.path.join(cache_dir, f'models--{slug}')
-        if not os.path.isdir(model_root):
-            return False
-        for _root, _dirs, files in os.walk(model_root):
-            if any(f.endswith('.onnx') for f in files):
-                return True
-    except Exception:
-        pass
-    return False
-
-
-def get_active_provider():
-    """返回当前使用的推理后端"""
-    global _MODEL, _MODEL_PROVIDER
-    if _MODEL is not None and _MODEL_PROVIDER:
-        return _MODEL_PROVIDER[0]
-    # 模型未加载时也检测一次
-    providers = _detect_providers()
-    return providers[0] if providers else 'cpu'
-
-
-def get_model_dim():
-    """返回 embedding 向量维度"""
-    return _MODEL_DIM
-
-
-def is_loaded():
-    """检查模型是否已加载到内存"""
-    return _MODEL is not None
-
-
-def get_download_progress():
-    """获取模型下载进度（供 API 轮询）"""
-    return dict(_download_progress)
+def _get_cache_dir():
+    return _CACHE_DIR or _resolve_cache_dir()
 
 
 def set_cache_dir(path):
@@ -116,397 +108,219 @@ def set_cache_dir(path):
     _CACHE_DIR = (path or '').strip() or None
 
 
-def _retry_snapshot_download(repo_id, cache_dir=None, local_dir=None, tqdm_class=None, progress_dict=None, max_retries=3, label='模型'):
-    """
-    带重试的 snapshot_download，网络中断时自动恢复。
-    huggingface_hub 内置断点续传，重试时从断点继续。
-    """
-    from huggingface_hub import snapshot_download
-    kwargs = {'repo_id': repo_id, 'tqdm_class': tqdm_class}
-    if cache_dir:
-        kwargs['cache_dir'] = cache_dir
-    if local_dir:
-        kwargs['local_dir'] = local_dir
-
-    for attempt in range(1, max_retries + 1):
-        try:
-            result = snapshot_download(**kwargs)
-            return result
-        except Exception as e:
-            if attempt < max_retries:
-                wait = 3 * attempt
-                if progress_dict:
-                    progress_dict.update({
-                        'status': 'retrying',
-                        'message': f'网络中断，{wait}秒后重试 ({attempt}/{max_retries})...',
-                    })
-                time.sleep(wait)
-            else:
-                raise
-
-
 def get_cache_dir():
-    """获取当前模型缓存目录配置"""
+    """返回当前模型缓存目录配置"""
     return _CACHE_DIR
 
 
+def _files_ready(cache_dir=None):
+    """检查全部模型文件是否已下载完整（不触发下载）"""
+    root = cache_dir or _get_cache_dir()
+    try:
+        for rel, size in _REQUIRED_FILES.items():
+            p = os.path.join(root, rel)
+            if not os.path.isfile(p) or os.path.getsize(p) != size:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def is_text_model_cached():
+    """检查 EmbeddingGemma 2 模型是否已完整下载到本地（不触发下载）"""
+    return _files_ready()
+
+
+def _update_progress(**kw):
+    _download_progress.update(kw)
+
+
+def _download_one(rel, expected, root):
+    """流式下载单个文件（支持断点续传与重试）"""
+    import requests
+    url = _DOWNLOAD_BASE + rel
+    dst = os.path.join(root, rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    for attempt in range(1, 5):
+        try:
+            pos = os.path.getsize(dst) if os.path.exists(dst) else 0
+            if pos == expected:
+                return
+            if pos > expected:
+                os.remove(dst)
+                pos = 0
+            headers = {'Range': f'bytes={pos}-'} if pos > 0 else {}
+            with requests.get(url, headers=headers, stream=True, timeout=(20, 90)) as r:
+                if r.status_code == 416:
+                    return
+                if r.status_code not in (200, 206):
+                    raise RuntimeError(f'HTTP {r.status_code}')
+                mode = 'ab' if (pos > 0 and r.status_code == 206) else 'wb'
+                if mode == 'wb':
+                    pos = 0
+                with open(dst, mode) as f:
+                    for chunk in r.iter_content(1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
+                            pos += len(chunk)
+                            yield pos
+            if os.path.getsize(dst) == expected:
+                return
+            raise RuntimeError(f'文件大小不匹配: {rel}')
+        except Exception:
+            if attempt >= 4:
+                raise
+            _update_progress(message=f'下载中断，{attempt * 2} 秒后重试 ({rel})...')
+            time.sleep(attempt * 2)
+
+
+def _ensure_downloaded():
+    """确保模型文件齐全；首次使用时从 hf-mirror 下载。返回是否就绪。"""
+    global _download_failed
+    root = _get_cache_dir()
+    if _files_ready(root):
+        _update_progress(status='completed', percent=100,
+                         downloaded_mb=_TOTAL_DOWNLOAD_MB, message='模型已就绪')
+        _downloaded.set()
+        return True
+    with _DOWNLOAD_LOCK:
+        if _files_ready(root):
+            _downloaded.set()
+            return True
+        try:
+            _update_progress(status='checking', percent=0, downloaded_mb=0,
+                             total_mb=_TOTAL_DOWNLOAD_MB, message='正在检查模型文件...')
+            done_bytes = 0
+            for rel, size in _REQUIRED_FILES.items():
+                p = os.path.join(root, rel)
+                if os.path.isfile(p) and os.path.getsize(p) == size:
+                    done_bytes += size
+            total_bytes = sum(_REQUIRED_FILES.values())
+            for rel, size in _REQUIRED_FILES.items():
+                p = os.path.join(root, rel)
+                if os.path.isfile(p) and os.path.getsize(p) == size:
+                    continue
+                _update_progress(status='downloading', message=f'正在下载模型 {rel} ...')
+                last_pos = os.path.getsize(p) if os.path.isfile(p) and os.path.getsize(p) < size else 0
+                for pos in _download_one(rel, size, root):
+                    cur = done_bytes + pos
+                    _update_progress(
+                        status='downloading',
+                        percent=min(99, int(cur / total_bytes * 100)),
+                        downloaded_mb=round(cur / 1024 / 1024, 1),
+                        total_mb=_TOTAL_DOWNLOAD_MB,
+                        message=f'正在下载模型 {rel} ...',
+                    )
+                done_bytes += size
+            if not _files_ready(root):
+                raise RuntimeError('模型文件校验失败')
+            _update_progress(status='completed', percent=100,
+                             downloaded_mb=_TOTAL_DOWNLOAD_MB, message='模型已就绪')
+            _downloaded.set()
+            return True
+        except Exception as e:
+            _download_failed = True
+            _update_progress(status='error', message=f'模型下载失败: {e}')
+            return False
+
+
+def _retry_snapshot_download(*args, **kwargs):
+    """兼容旧接口（不再使用 huggingface_hub 下载）"""
+    raise NotImplementedError
+
+
 def _clear_e5_cache():
-    """删除 E5 模型所有缓存目录，强制重新下载（含旧 Temp 路径迁移清理）"""
+    """删除 EmbeddingGemma 2 模型缓存目录，强制重新下载"""
     import shutil
-    import tempfile
-    slug = _MODEL_HF_REPO.replace('/', '--')
-    dirs_to_clear = []
-
-    # 1. 统一模型路径
-    dirs_to_clear.append(os.path.join(_resolve_cache_dir(), f'models--{slug}'))
-    # 2. 旧路径：%TEMP%/fastembed_cache（迁移前残留）
-    dirs_to_clear.append(os.path.join(
-        tempfile.gettempdir(), 'fastembed_cache', f'models--{slug}'))
-    # 3. HuggingFace hub 缓存（fastembed 从这里下载原始权重）
-    from huggingface_hub.constants import HF_HUB_CACHE
-    dirs_to_clear.append(os.path.join(HF_HUB_CACHE, f'models--{slug}'))
-
+    dirs_to_clear = [_get_cache_dir()]
     cleared = False
     for d in dirs_to_clear:
         if os.path.isdir(d):
             shutil.rmtree(d, ignore_errors=True)
             cleared = True
+    _downloaded.clear()
+    _update_progress(status='idle', percent=0, downloaded_mb=0, message='')
     return cleared
 
 
-def _dir_size(path):
-    """递归计算目录大小（字节）"""
-    total = 0
-    if not os.path.isdir(path):
-        return 0
-    try:
-        for entry in os.scandir(path):
-            if entry.is_file(follow_symlinks=False):
-                total += entry.stat().st_size
-            elif entry.is_dir(follow_symlinks=False):
-                total += _dir_size(entry.path)
-    except OSError:
-        pass
-    return total
+def wait_for_e5_download(timeout=600):
+    """等待模型下载完成（供 worker 线程调用）"""
+    _downloaded.wait(timeout=timeout)
 
 
-def _poll_e5_download(stop_event, model_root, progress_dict):
-    """后台轮询 E5 模型缓存目录大小，报告下载进度"""
-    while not stop_event.is_set():
-        current_bytes = 0
-        if os.path.isdir(model_root):
-            current_bytes = _dir_size(model_root)
-        current_mb = round(current_bytes / (1024 * 1024), 1)
-        if current_mb > 0:
-            pct = min(99, max(1, int(current_bytes / (2.35 * 1024 * 1024 * 1024) * 100)))
-            # 计算近似速度（每 1.5s 采样）
-            mb_str = f'{current_mb:.0f} MB' if current_mb < 1024 else f'{current_mb / 1024:.2f} GB'
-            progress_dict.update({
-                'status': 'downloading',
-                'percent': pct,
-                'downloaded_mb': current_mb,
-                'total_mb': 2240,
-                'message': f'正在下载文本分析模型 ({mb_str})',
-            })
-        time.sleep(1.5)
+def wait_for_mert_download(timeout=600):
+    """等待模型下载完成（供 worker 线程调用，兼容旧名）"""
+    _downloaded.wait(timeout=timeout)
 
 
-_MODEL_INIT_LOCK = threading.Lock()
-_AUDIO_MODEL_INIT_LOCK = threading.Lock()
+def get_download_progress():
+    """获取模型下载进度（供 API 轮询）"""
+    return dict(_download_progress)
 
 
-def _get_model():
-    """获取或初始化 embedding 模型（懒加载单例，自动下载 + GPU 加速）"""
-    if _MODEL is not None:
-        return _MODEL
-    # 并发保护：预加载线程与文本 worker 会同时调用，缺锁会重复初始化，
-    # 两个线程交替写同一个进度对象，前端就会看到"谁刷新显示谁"的跳变
-    with _MODEL_INIT_LOCK:
-        return _init_model()
+def get_mert_download_progress():
+    """获取模型下载进度（供 API 轮询，兼容旧名）"""
+    return dict(_download_progress)
 
 
-def _init_model():
-    global _MODEL, _MODEL_DIM, _download_progress
+# ==================== 依赖与 Provider 检测 ====================
 
+_DEPS_OK = None
+
+
+def is_available():
+    """检查 EmbeddingGemma 2 运行依赖是否可用（onnxruntime + tokenizers + numpy）"""
+    global _DEPS_OK
+    if _DEPS_OK is None:
+        try:
+            import onnxruntime  # noqa: F401
+            import tokenizers  # noqa: F401
+            _DEPS_OK = True
+        except ImportError:
+            _DEPS_OK = False
+    return _DEPS_OK
+
+
+def is_audio_available():
+    """检查音频编码依赖是否可用（onnxruntime + librosa + soundfile）"""
     if not is_available():
-        raise RuntimeError('fastembed 未安装。请在终端运行: pip install fastembed')
-
-    if _MODEL is None:
-        from fastembed import TextEmbedding
-
-        warnings.filterwarnings('ignore', message='.*now uses mean pooling.*')
-
-        # 步骤 1：准备环境
-        _download_progress = {
-            'status': 'preparing',
-            'percent': 0,
-            'downloaded_mb': 0,
-            'total_mb': 0,
-            'message': '检测 GPU 环境中...',
-        }
-
-        # 步骤 2：GPU 加速
-        providers = _auto_enable_gpu()
-
-        # 缓存目录
-        cache_dir = _CACHE_DIR or _resolve_cache_dir()
-
-        # 步骤 3：检测模型是否存在
-        slug = _MODEL_HF_REPO.replace('/', '--')
-        model_root = os.path.join(cache_dir, f'models--{slug}')
-        model_exists = os.path.isdir(model_root) and any(
-            f.endswith('.onnx')
-            for root, _, files in os.walk(model_root)
-            for f in files
-        )
-
-        _download_progress.update({
-            'status': 'checking',
-            'percent': 0,
-            'message': '正在检查环境，准备下载文本分析模型...',
-        })
-
-        if not model_exists:
-            _download_progress.update({
-                'status': 'preparing',
-                'percent': 1,
-                'message': '模型不存在，准备下载 ~2.2GB...',
-            })
-            # 预下载：用 snapshot_download(cache_dir=...) 统一写入
-            # TextEmbedding 内部也用相同 cache_dir，二次查询秒返回
-            from huggingface_hub import snapshot_download
-            from tqdm import tqdm as _tqdm_base
-
-            class _E5ProgressTqdm(_tqdm_base):
-                def __init__(self, *args, **kwargs):
-                    super().__init__(*args, **kwargs)
-                    self._last_n = 0
-                    self._last_t = time.monotonic()
-
-                def update(self, n=1):
-                    super().update(n)
-                    if self.total and self.total > 0:
-                        dl = round(self.n / (1024 * 1024), 1)
-                        total = round(self.total / (1024 * 1024), 0)
-                        pct = int(self.n / self.total * 100)
-                        now = time.monotonic()
-                        speed = ''
-                        if now > self._last_t and self.n > self._last_n:
-                            rate = (self.n - self._last_n) / (now - self._last_t)
-                            if rate > 1024 * 1024:
-                                speed = f'  {rate / (1024 * 1024):.1f} MB/s'
-                            elif rate > 1024:
-                                speed = f'  {rate / 1024:.0f} KB/s'
-                        self._last_n = self.n
-                        self._last_t = now
-                        _download_progress.update({
-                            'status': 'downloading',
-                            'percent': pct,
-                            'downloaded_mb': dl,
-                            'total_mb': total,
-                            'message': f'正在下载文本分析模型{speed}',
-                        })
-
-            try:
-                _retry_snapshot_download(
-                    _MODEL_HF_REPO,
-                    cache_dir=cache_dir,
-                    tqdm_class=_E5ProgressTqdm,
-                    progress_dict=_download_progress,
-                    label='文本分析',
-                )
-            except Exception as pre_e:
-                _download_progress.update({
-                    'status': 'error',
-                    'message': f'下载失败: {str(pre_e)[:100]}',
-                })
-                _MODEL = None
-                _e5_downloaded.set()
-                return None
-        else:
-            pass
-
-        _download_progress.update({
-            'status': 'preparing',
-            'percent': 98,
-            'message': '正在加载文本分析引擎...',
-        })
-
-        try:
-            _MODEL = TextEmbedding(
-                model_name=_MODEL_NAME,
-                cache_dir=cache_dir,
-                providers=providers,
-                threads=(get_text_cpu_threads()
-                         if providers and providers[0] == 'CPUExecutionProvider'
-                         else None),
-                lazy_load=False,
-            )
-            _MODEL_PROVIDER = providers
-            try:
-                _MODEL_DIM = int(_MODEL.embedding_size or 0) or _MODEL_DIM
-            except Exception:
-                pass
-        except Exception as e:
-            err = str(e)
-            # 缓存损坏（onnx_data 缺失 / 分配失败）时先清缓存再回退
-            if 'onnx_data' in err or 'No such file' in err or 'RUNTIME_EXCEPTION' in err or 'bad allocation' in err:
-                _clear_e5_cache()
-            # provider 不可用（例如 DML 已安装但 DLL 未生效）等异常一律回退 CPU 重试，
-            # 否则模型明明已在本机也会被标成"下载失败"
-            try:
-                _MODEL = TextEmbedding(
-                    model_name=_MODEL_NAME,
-                    cache_dir=cache_dir,
-                    providers=['CPUExecutionProvider'],
-                    threads=get_text_cpu_threads(),
-                    lazy_load=False,
-                )
-                _MODEL_PROVIDER = ['CPUExecutionProvider']
-                try:
-                    _MODEL_DIM = int(_MODEL.embedding_size or 0) or _MODEL_DIM
-                except Exception:
-                    pass
-            except Exception as retry_e:
-                _download_progress.update({
-                    'status': 'error',
-                    'message': str(retry_e)[:150],
-                })
-                _MODEL = None
-                _e5_downloaded.set()
-                return None
-
-        _download_progress.update({
-            'status': 'completed',
-            'percent': 100,
-            'message': '模型已就绪',
-        })
-        _e5_downloaded.set()
-
-    return _MODEL
-
-
-def _get_cpu_model():
-    """获取 CPU 专用 embedding 模型（与 GPU 模型并行使用，不冲突）"""
-    global _CPU_MODEL
-    if _CPU_MODEL is None:
-        from fastembed import TextEmbedding
-        warnings.filterwarnings('ignore', message='.*now uses mean pooling.*')
-        cache_dir = _CACHE_DIR or _resolve_cache_dir()
-
-        def _try_load():
-            return TextEmbedding(
-                model_name=_MODEL_NAME,
-                cache_dir=cache_dir,
-                providers=['CPUExecutionProvider'],
-                threads=get_text_cpu_threads(),
-                lazy_load=False,  # 立即加载，及早发现文件损坏
-            )
-
-        try:
-            _CPU_MODEL = _try_load()
-        except Exception as e:
-            err = str(e)
-            if 'onnx_data' in err or 'No such file' in err or 'RUNTIME_EXCEPTION' in err or 'bad allocation' in err:
-                _clear_e5_cache()
-                try:
-                    _CPU_MODEL = _try_load()
-                except Exception as retry_e:
-                    _CPU_MODEL = None
-            else:
-                raise
-
-    return _CPU_MODEL
-
-
-def _detect_providers():
-    """检测可用的 ONNX Runtime 执行提供者，优先级：CUDA > DirectML > CPU"""
+        return False
     try:
-        import onnxruntime as ort
-        available = set(ort.get_available_providers())
-
-        if 'CUDAExecutionProvider' in available:
-            return ['CUDAExecutionProvider', 'CPUExecutionProvider']
-
-        if 'DmlExecutionProvider' in available:
-            return ['DmlExecutionProvider', 'CPUExecutionProvider']
-
-        # 部分环境中 DML 已安装但 get_available_providers() 不返回（虚拟环境兼容性问题）
-        # 此时显式请求 DML，ONNX Runtime 会在创建 session 时尝试加载，失败则回退 CPU
-        if _is_directml_installed():
-            return ['DmlExecutionProvider', 'CPUExecutionProvider']
-    except Exception:
-        pass
-    return ['CPUExecutionProvider']
-
-
-def _has_nvidia_gpu():
-    """检测是否有 NVIDIA 显卡"""
-    try:
-        import subprocess
-        result = subprocess.run(
-            ['nvidia-smi', '--query-gpu=name', '--format=csv,noheader'],
-            capture_output=True, text=True, timeout=5
-        )
-        return result.returncode == 0 and result.stdout.strip()
-    except Exception:
+        import librosa  # noqa: F401
+        import soundfile  # noqa: F401
+        return True
+    except ImportError:
         return False
 
 
-def _has_any_gpu():
-    """检测系统是否有任何GPU（WMI 方式）"""
+def is_image_available():
+    """检查封面图像编码依赖是否可用（onnxruntime + PIL）"""
+    if not is_available():
+        return False
     try:
-        import subprocess
-        result = subprocess.run(
-            ['wmic', 'path', 'Win32_VideoController', 'get', 'name'],
-            capture_output=True, text=True, timeout=5
-        )
-        lines = [l.strip() for l in result.stdout.splitlines() if l.strip() and l.strip() != 'Name']
-        return len(lines) > 0
-    except Exception:
+        import PIL  # noqa: F401
+        return True
+    except ImportError:
         return False
 
 
-def _auto_enable_gpu():
-    """
-    自动检测并启用 GPU 加速。
-    - 如果已有 GPU provider → 直接使用
-    - 如果 DML 未安装 → 后台安装（不阻塞），当前会话用 CPU，下次启动自动切 GPU
-    - 如果 DML 已安装但未检测到 → 需重启进程（DLL 锁问题）
-    返回最佳可用 providers 列表。
-    """
-    providers = _detect_providers()
+def is_mert_downloaded():
+    """检查模型文件是否已就绪（兼容旧名，音频/视觉编码器包含在同一模型目录）"""
+    return _files_ready()
 
-    # 已有 GPU provider，直接返回
-    if providers[0] != 'CPUExecutionProvider':
-        return providers
 
-    # 只有 CPU，检查系统是否有 GPU
-    if not _has_nvidia_gpu() and not _has_any_gpu():
-        return providers
-
-    # 检查 onnxruntime-directml 是否已通过 pip 安装（不 import onnxruntime，避免 DLL 锁）
-    dml_installed = _is_directml_installed()
-
-    if not dml_installed:
-        # 首次安装：后台执行（不阻塞），当前会话用 CPU
-        _download_progress['message'] = '正在安装 GPU 加速组件（仅首次，约 30s）...'
-        _install_directml_async()
-    else:
-        pass
-
-    return ['CPUExecutionProvider']
+def is_gpu_install_pending():
+    """兼容旧接口：不再后台安装 GPU 组件"""
+    return False
 
 
 def _is_directml_installed():
     """检查 onnxruntime-directml 是否已安装（不导入 onnxruntime）"""
     try:
         import importlib.metadata
-        dist = importlib.metadata.distribution('onnxruntime-directml')
-        return dist is not None
+        return importlib.metadata.distribution('onnxruntime-directml') is not None
     except Exception:
         pass
-    # fallback: 检查 pip list
     try:
         import subprocess, sys, json
         result = subprocess.run(
@@ -521,8 +335,54 @@ def _is_directml_installed():
     return False
 
 
+def _detect_providers():
+    """检测可用的 ONNX Runtime 执行提供者，优先级：CUDA > CPU。
+
+    CUDA 需要 onnxruntime-gpu + CUDA/cuDNN 运行库（pip nvidia-*-cu12 或系统安装）；
+    没有 CUDA 时自动降级为 CPU。DirectML 对 EmbeddingGemma 2 的视觉/音频编码器存在
+    Reshape 算子不兼容（0x80070057），且文本 q8 在 DML 上反而比 CPU 慢，因此不启用 DML。
+    """
+    try:
+        import onnxruntime as ort
+        available = set(ort.get_available_providers())
+        if 'CUDAExecutionProvider' in available:
+            return ['CUDAExecutionProvider', 'CPUExecutionProvider']
+    except Exception:
+        pass
+    return ['CPUExecutionProvider']
+
+
+def get_active_provider():
+    """返回当前使用的推理后端"""
+    if _MODEL is not None and _MODEL_PROVIDER:
+        return _MODEL_PROVIDER[0]
+    providers = _detect_providers()
+    return providers[0] if providers else 'cpu'
+
+
+def get_model_dim():
+    """返回文本 embedding 向量维度"""
+    return _MODEL_DIM
+
+
+def get_audio_model_dim():
+    """返回音频 embedding 向量维度"""
+    return _MODEL_DIM
+
+
+def is_loaded():
+    """检查模型是否已加载到内存"""
+    return _MODEL is not None or _AUDIO_MODEL is not None or _VISION_MODEL is not None
+
+
+def get_text_cpu_threads():
+    """CPU 推理线程数：逻辑核/2，限制在 4~8（16 核机器用 8 线程实测最快，给界面留余量）。"""
+    logical = os.cpu_count() or 4
+    return max(4, min(8, logical // 2))
+
+
 def set_generation_active(val):
-    """设置 embedding 生成进行中标志（用于协调 GPU 安装后的自动重启）"""
+    """设置 embedding 生成进行中标志"""
     global _GENERATION_ACTIVE
     _GENERATION_ACTIVE = val
 
@@ -532,29 +392,251 @@ def get_generation_active():
     return _GENERATION_ACTIVE
 
 
+# ==================== 模型加载 ====================
+
+_CUDA_DLLS_READY = False
+_CUDA_DLLS_LOCK = threading.Lock()
+_DLL_DIR_HANDLES = []   # 必须持有 add_dll_directory 返回值，否则 GC 会移除搜索路径
+_SESSION_CREATE_LOCK = threading.Lock()   # 串行创建 ONNX 会话，避免多线程同时初始化 CUDA EP
+
+
+def _preload_cuda_dlls():
+    """加载 pip 安装的 CUDA/cuDNN 运行库（nvidia-*-cu12），使 onnxruntime-gpu 可用 CUDA。
+
+    ORT 的 preload_dlls 只加载主 DLL；cuDNN 的引擎子库（cudnn_engines_tensor_ir 等）
+    需要把各 nvidia/*/bin 目录加入 DLL 搜索路径才能被找到（句柄需保持引用）。
+    加锁保证多线程下所有会话创建前 DLL 已加载完成。
+    """
+    global _CUDA_DLLS_READY
+    if _CUDA_DLLS_READY:
+        return
+    with _CUDA_DLLS_LOCK:
+        if _CUDA_DLLS_READY:
+            return
+        try:
+            import glob
+            import sys as _sys
+            for sp in _sys.path:
+                nv = os.path.join(sp, 'nvidia')
+                if not os.path.isdir(nv):
+                    continue
+                for bin_dir in glob.glob(os.path.join(nv, '*', 'bin')):
+                    try:
+                        if hasattr(os, 'add_dll_directory'):
+                            _DLL_DIR_HANDLES.append(os.add_dll_directory(bin_dir))
+                    except Exception:
+                        pass
+                    cur_path = os.environ.get('PATH', '')
+                    if bin_dir not in cur_path:
+                        os.environ['PATH'] = bin_dir + os.pathsep + cur_path
+        except Exception:
+            pass
+        try:
+            import onnxruntime as ort
+            if hasattr(ort, 'preload_dlls'):
+                ort.preload_dlls()
+        except Exception:
+            pass
+        _CUDA_DLLS_READY = True
+
+
+def _make_session_options():
+    import onnxruntime as ort
+    so = ort.SessionOptions()
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    # 关闭 CUDA 内存池缓存：每次推理后释放临时显存，显著降低峰值显存占用
+    try:
+        so.enable_cuda_mem_arena = False
+    except Exception:
+        pass
+    return so
+
+
+# CUDA EP 显存优化：按需扩展内存池、不使用 cuDNN 大 workspace、启发式算法搜索
+_CUDA_PROVIDER_OPTIONS = {
+    'arena_extend_strategy': 'kSameAsRequested',
+    'cudnn_conv_use_max_workspace': '0',
+    'cudnn_conv_algo_search': 'HEURISTIC',
+}
+
+
+def _create_session(onnx_path, cpu_only=False):
+    """加载 ONNX 会话；GPU 加载失败时回退 CPU。返回 (session, providers)"""
+    import onnxruntime as ort
+    so = _make_session_options()
+    providers = ['CPUExecutionProvider'] if cpu_only else _detect_providers()
+    if providers and providers[0] == 'CUDAExecutionProvider':
+        _preload_cuda_dlls()
+        providers = [('CUDAExecutionProvider', dict(_CUDA_PROVIDER_OPTIONS)), 'CPUExecutionProvider']
+    if providers and providers[0] == 'CPUExecutionProvider':
+        so.intra_op_num_threads = get_text_cpu_threads()
+    with _SESSION_CREATE_LOCK:
+        try:
+            sess = ort.InferenceSession(onnx_path, sess_options=so, providers=providers)
+            return sess, sess.get_providers()
+        except Exception:
+            if cpu_only:
+                raise
+            so2 = _make_session_options()
+            so2.intra_op_num_threads = get_text_cpu_threads()
+            sess = ort.InferenceSession(onnx_path, sess_options=so2, providers=['CPUExecutionProvider'])
+            return sess, sess.get_providers()
+
+
+def _get_tokenizer():
+    global _TOKENIZER
+    if _TOKENIZER is not None:
+        return _TOKENIZER
+    with _TOKENIZER_LOCK:
+        if _TOKENIZER is not None:
+            return _TOKENIZER
+        if not _ensure_downloaded():
+            return None
+        from tokenizers import Tokenizer
+        _TOKENIZER = Tokenizer.from_file(os.path.join(_get_cache_dir(), 'tokenizer.json'))
+        return _TOKENIZER
+
+
+def _self_check_text_session(sess):
+    """用一条短序列自检会话输出是否有限（CUDA 量化算子异常时能及时发现）。
+
+    注意：序列过短（≤5）会触发 CUDA EP 的 sliding-attention Reshape 异常，
+    因此自检使用 32 tokens 的伪输入。
+    """
+    try:
+        length = 32
+        ids = np.full((1, length), 100, dtype=np.int64)
+        ids[0, 0] = _BOS_ID
+        ids[0, -1] = _EOS_ID
+        mask = np.ones_like(ids)
+        empty = np.zeros((0, _HIDDEN_SIZE), dtype=np.float32)
+        out = sess.run(None, {
+            'input_ids': ids, 'attention_mask': mask,
+            'image_features': empty, 'video_features': empty, 'audio_features': empty,
+        })
+        names = [o.name for o in sess.get_outputs()]
+        emb = out[names.index('sentence_embedding')][0]
+        return bool(np.isfinite(emb).all())
+    except Exception:
+        return False
+
+
+def _get_model():
+    """加载文本 backbone ONNX（含模型下载）。返回 session 或 None。"""
+    global _MODEL, _MODEL_PROVIDER
+    if _MODEL is not None:
+        return _MODEL
+    with _MODEL_INIT_LOCK:
+        if _MODEL is not None:
+            return _MODEL
+        if not is_available() or not _ensure_downloaded():
+            return None
+        try:
+            path = os.path.join(_get_cache_dir(), _TEXT_ONNX)
+            sess, providers = _create_session(path)
+            if not _self_check_text_session(sess):
+                sess, providers = _create_session(path, cpu_only=True)
+            _MODEL = sess
+            _MODEL_PROVIDER = providers
+            return _MODEL
+        except Exception:
+            return None
+
+
+def _get_cpu_session(kind):
+    """懒加载 CPU 回退会话（kind: 'text' | 'audio' | 'vision'）。
+
+    CUDA EP 在部分序列长度下 sliding-attention 的 Reshape 存在异常（0x80070057 类错误），
+    推理失败时用 CPU 会话重试，避免丢失该条向量。
+    """
+    global _CPU_MODEL, _CPU_AUDIO_MODEL, _CPU_VISION_MODEL
+    target = {'text': '_CPU_MODEL', 'audio': '_CPU_AUDIO_MODEL', 'vision': '_CPU_VISION_MODEL'}[kind]
+    cur = globals()[target]
+    if cur is not None:
+        return cur
+    with _CPU_FALLBACK_LOCK:
+        cur = globals()[target]
+        if cur is not None:
+            return cur
+        if not is_available() or not _ensure_downloaded():
+            return None
+        rel = {'text': _TEXT_ONNX, 'audio': _AUDIO_ONNX, 'vision': _VISION_ONNX}[kind]
+        try:
+            sess, _prov = _create_session(os.path.join(_get_cache_dir(), rel), cpu_only=True)
+        except Exception:
+            return None
+        globals()[target] = sess
+        return sess
+
+
+def _get_cpu_model():
+    """CPU 回退的 backbone 会话（仅在 CUDA 推理异常时使用）"""
+    return _get_cpu_session('text')
+
+
+def _get_cpu_audio_model():
+    return _get_cpu_session('audio')
+
+
+def _get_cpu_vision_model():
+    return _get_cpu_session('vision')
+
+
+def _get_audio_model():
+    """加载音频编码器 ONNX。返回 session 或 None。"""
+    global _AUDIO_MODEL, _AUDIO_PROVIDER
+    if _AUDIO_MODEL is not None:
+        return _AUDIO_MODEL
+    with _AUDIO_MODEL_INIT_LOCK:
+        if _AUDIO_MODEL is not None:
+            return _AUDIO_MODEL
+        if not is_available() or not _ensure_downloaded():
+            return None
+        try:
+            path = os.path.join(_get_cache_dir(), _AUDIO_ONNX)
+            sess, providers = _create_session(path)
+            _AUDIO_MODEL = sess
+            _AUDIO_PROVIDER = providers
+            return _AUDIO_MODEL
+        except Exception:
+            return None
+
+
+def _get_vision_model():
+    """加载视觉编码器 ONNX。返回 session 或 None。"""
+    global _VISION_MODEL, _VISION_PROVIDER
+    if _VISION_MODEL is not None:
+        return _VISION_MODEL
+    with _VISION_MODEL_INIT_LOCK:
+        if _VISION_MODEL is not None:
+            return _VISION_MODEL
+        if not is_available() or not _ensure_downloaded():
+            return None
+        try:
+            path = os.path.join(_get_cache_dir(), _VISION_ONNX)
+            sess, providers = _create_session(path)
+            _VISION_MODEL = sess
+            _VISION_PROVIDER = providers
+            return _VISION_MODEL
+        except Exception:
+            return None
+
+
 def unload_models():
     """生成结束后主动卸载全部模型，释放 RAM/显存（下次使用懒加载重建）。"""
-    global _MODEL, _CPU_MODEL, _AUDIO_MODEL, _MODEL_PROVIDER
-    # 先解引用 fastembed 内部结构，破坏 TextEmbedding → session 的引用链，
-    # 否则仅置 None 时循环引用可能让 ORT session 延迟一个 gc 周期才释放
-    for holder in (_MODEL, _CPU_MODEL):
-        if holder is not None:
-            try:
-                holder.model = None
-            except Exception:
-                pass
-            try:
-                holder.model_tokenizer = None
-            except Exception:
-                pass
+    global _MODEL, _AUDIO_MODEL, _VISION_MODEL, _MODEL_PROVIDER, _AUDIO_PROVIDER, _VISION_PROVIDER, _TOKENIZER
+    global _CPU_MODEL, _CPU_AUDIO_MODEL, _CPU_VISION_MODEL
     _MODEL = None
-    _CPU_MODEL = None
     _AUDIO_MODEL = None
+    _VISION_MODEL = None
+    _CPU_MODEL = None
+    _CPU_AUDIO_MODEL = None
+    _CPU_VISION_MODEL = None
     _MODEL_PROVIDER = None
-    import gc
+    _AUDIO_PROVIDER = None
+    _VISION_PROVIDER = None
+    _TOKENIZER = None
     gc.collect()
-    # 若 PyTorch 曾被加载（如依赖安装路径），empty_cache 将 caching allocator
-    # 的显存块归还系统（仅 del 引用不会归还）
     try:
         import torch
         if torch.cuda.is_available():
@@ -564,90 +646,94 @@ def unload_models():
     gc.collect()
 
 
-def is_gpu_install_pending():
-    """检查 GPU 组件是否正在后台安装"""
-    return _GPU_INSTALL_PENDING
+def release_encoder(kind):
+    """卸载指定会话（保留其余会话），降低阶段切换时的显存占用。
+
+    kind: 'text' | 'audio' | 'vision'。销毁会话会一并释放其 CUDA 内存池缓存；
+    生成流程按 文本 → 封面 → 音频 顺序执行，每个阶段结束后释放当前会话，
+    下一阶段按需重建（新会话 = 全新内存池），避免阶段间显存缓存叠加。
+    """
+    global _AUDIO_MODEL, _AUDIO_PROVIDER, _VISION_MODEL, _VISION_PROVIDER
+    global _MODEL, _MODEL_PROVIDER, _CPU_MODEL
+    if kind == 'text':
+        _MODEL = None
+        _MODEL_PROVIDER = None
+        _CPU_MODEL = None
+    elif kind == 'audio':
+        _AUDIO_MODEL = None
+        _AUDIO_PROVIDER = None
+    elif kind == 'vision':
+        _VISION_MODEL = None
+        _VISION_PROVIDER = None
+    gc.collect()
 
 
-def _install_directml_async():
-    """后台线程安装 onnxruntime-directml，安装完成后自动重启进程以切换 GPU 模式"""
-    global _GPU_INSTALL_PENDING
-    _GPU_INSTALL_PENDING = True
+# ==================== 通用工具 ====================
 
-    def _install():
-        import subprocess, sys
-        try:
-            # 国内优先使用清华源，大幅加速下载
-            _mirrors = [
-                'https://pypi.tuna.tsinghua.edu.cn/simple',
-                'https://mirrors.aliyun.com/pypi/simple/',
-            ]
-            installed = False
-            for mirror in _mirrors:
-                _download_progress['message'] = f'正在下载 GPU 加速组件（{mirror.split("/")[2]}）...'
-                result = subprocess.run(
-                    [sys.executable, '-m', 'pip', 'install', 'onnxruntime-directml',
-                     '-i', mirror, '--trusted-host', mirror.split('/')[2],
-                     '-q', '--no-input', '--force-reinstall'],
-                    capture_output=True, text=True, timeout=180,
-                    env={**os.environ, 'PIP_REQUIRE_VIRTUALENV': 'false'}
-                )
-                if result.returncode == 0:
-                    installed = True
-                    break
+def _l2_normalize(v):
+    v = np.asarray(v, dtype=np.float32)
+    n = float(np.linalg.norm(v))
+    return v / n if n > 0 else v
 
-            if not installed:
-                # 回退到官方源
-                _download_progress['message'] = '正在下载 GPU 加速组件（官方源）...'
-                result = subprocess.run(
-                    [sys.executable, '-m', 'pip', 'install', 'onnxruntime-directml',
-                     '-q', '--no-input', '--force-reinstall'],
-                    capture_output=True, text=True, timeout=180,
-                    env={**os.environ, 'PIP_REQUIRE_VIRTUALENV': 'false'}
-                )
-            if result.returncode == 0:
-                _download_progress['message'] = 'GPU 组件已安装，等待生成任务完成后自动重启...'
 
-                # 等待正在进行的 embedding 生成完成（最多等 5 分钟）
-                waited = 0
-                while _GENERATION_ACTIVE and waited < 300:
-                    time.sleep(3)
-                    waited += 3
+def _finalize_ids(ids):
+    """统一补齐 BOS/EOS（若 tokenizer 未自动添加）"""
+    ids = list(ids)
+    if not ids or ids[0] != _BOS_ID:
+        ids = [_BOS_ID] + ids
+    if ids[-1] != _EOS_ID:
+        ids = ids + [_EOS_ID]
+    return ids
 
-                if _GENERATION_ACTIVE:
-                    _download_progress['message'] = 'GPU 组件已安装，下次启动自动切换。'
-                else:
-                    _download_progress.update({
-                        'status': 'restarting',
-                        'message': '正在重启应用以启用 GPU 加速...',
-                    })
-                    import time as _time
-                    _time.sleep(2)  # 给前端一点时间收到状态
-                    # 使用 os.execl 原地重启当前进程（保留命令行参数和 PID）
-                    os.execl(sys.executable, sys.executable, *sys.argv)
-            else:
-                error_msg = (result.stderr or '').strip()[-200:]
-                _download_progress['message'] = f'GPU 组件安装失败: {error_msg[:100]}'
-        except Exception as e:
-            _download_progress['message'] = f'GPU 组件安装异常: {str(e)[:100]}'
-        finally:
-            _GPU_INSTALL_PENDING = False
 
-    t = threading.Thread(target=_install, daemon=True)
-    t.start()
+def _run_backbone(input_ids, attention_mask, image_features=None, audio_features=None):
+    """运行文本 backbone，返回 sentence_embedding (batch, 768)"""
+    sess = _get_model()
+    if sess is None:
+        raise RuntimeError('无法加载 EmbeddingGemma 2 文本模型')
+    empty = np.zeros((0, _HIDDEN_SIZE), dtype=np.float32)
+    feeds = {
+        'input_ids': np.asarray(input_ids, dtype=np.int64),
+        'attention_mask': np.asarray(attention_mask, dtype=np.int64),
+        'image_features': (np.asarray(image_features, dtype=np.float32)
+                           if image_features is not None else empty),
+        'video_features': empty,
+        'audio_features': (np.asarray(audio_features, dtype=np.float32)
+                           if audio_features is not None else empty),
+    }
+    try:
+        out = sess.run(None, feeds)
+    except Exception:
+        cpu_sess = _get_cpu_model()
+        if cpu_sess is None or cpu_sess is sess:
+            raise
+        out = cpu_sess.run(None, feeds)
+    names = [o.name for o in sess.get_outputs()]
+    return out[names.index('sentence_embedding')]
+
+
+# ==================== 文本 Embedding ====================
+
+_TEXT_PREFIX = 'task: sentence similarity | query: '
+
+
+def _format_text(text):
+    """加任务指令前缀（EmbeddingGemma 2 要求文本侧带 task prefix；已带前缀则不重复）"""
+    t = (text or '').strip()
+    if not t:
+        return ''
+    if t.startswith('task:') or t.startswith('title:'):
+        return t
+    return _TEXT_PREFIX + t
 
 
 def build_song_text(song):
     """
     构建歌曲的文本表示，用于生成 embedding。
 
-    multilingual-e5-large 需要 query/passage 前缀：
-    - 查询时: "query: {text}"
-    - 文档（歌曲）时: "passage: {text}"
-
-    格式: passage: [lang:xx] title | artist | genre | year | lyrics前512字符
+    格式: task: sentence similarity | query: title | artist | genre | year | lyrics前512字符
+    （对称相似度任务前缀：歌曲-歌曲相似、用户画像、情绪查询都在同一语义空间）
     """
-    lang = (song.get('lang') or '').strip()
     title = (song.get('title') or '').strip()
     artist = (song.get('artist') or '').strip()
     genre = (song.get('genre') or '').strip()
@@ -655,9 +741,8 @@ def build_song_text(song):
     lyrics = (song.get('lyrics') or '').strip()[:512]
 
     parts = []
-    if lang:
-        parts.append(f"[lang:{lang}]")
-    parts.append(title)
+    if title:
+        parts.append(title)
     if artist:
         parts.append(artist)
     if genre:
@@ -666,50 +751,62 @@ def build_song_text(song):
         parts.append(year)
     if lyrics:
         parts.append(lyrics)
+    return _format_text(' | '.join(parts))
 
-    return 'passage: ' + ' | '.join(parts)
+
+def _tokenize_texts(texts):
+    """把文本列表编码成 (input_ids, attention_mask)，批内右侧 pad 到最长。"""
+    tok = _get_tokenizer()
+    if tok is None:
+        raise RuntimeError('无法加载 EmbeddingGemma 2 tokenizer')
+    encoded = [tok.encode(t) for t in texts]
+    id_lists = [_finalize_ids(e.ids) for e in encoded]
+    # 最短 8 tokens：CUDA EP 在极短序列（≤5）下 sliding-attention Reshape 会异常
+    max_len = max(8, max(len(x) for x in id_lists))
+    input_ids = np.full((len(id_lists), max_len), _PAD_ID, dtype=np.int64)
+    attention_mask = np.zeros((len(id_lists), max_len), dtype=np.int64)
+    for i, ids in enumerate(id_lists):
+        input_ids[i, :len(ids)] = ids
+        attention_mask[i, :len(ids)] = 1
+    return input_ids, attention_mask
 
 
 def encode_text(text):
-    """将文本编码为向量（带 query 前缀）"""
-    model = _get_model()
-    embeddings = list(model.embed([f'query: {text}']))
-    return embeddings[0].astype(np.float32)
+    """将文本编码为 768 维向量（自动加任务前缀）"""
+    input_ids, attention_mask = _tokenize_texts([_format_text(text)])
+    embs = _run_backbone(input_ids, attention_mask)
+    return _l2_normalize(embs[0])
 
 
 def encode_songs_batch(songs, batch_size=32, progress_callback=None, use_cpu=False):
     """
-    批量生成歌曲的 embedding 向量。
+    批量生成歌曲的文本 embedding 向量。
 
     Args:
         songs: list of dict
         batch_size: 编码批大小
         progress_callback: (current, total) 进度回调
-        use_cpu: 强制使用 CPU 推理（与 GPU 模型并行时使用）
+        use_cpu: 兼容旧接口（模型统一由 provider 决定，忽略）
 
     Returns:
         list of numpy arrays
     """
+    if not songs:
+        return []
     texts = [build_song_text(s) for s in songs]
-    if use_cpu:
-        model = _get_cpu_model()
-        if model is None:
-            # CPU 模型加载失败，回退到主模型
-            model = _get_model()
-    else:
-        model = _get_model()
-    if model is None:
-        raise RuntimeError('无法加载 embedding 模型')
-
-    all_embeddings = []
-    for i in range(0, len(texts), batch_size):
+    total = len(texts)
+    # 逐条推理（batch=1）：长歌词序列的激活显存峰值最低；文本 CUDA 单条约 40ms，890 首约 40s
+    batch_size = 1
+    results = []
+    for i in range(0, total, batch_size):
         batch_texts = texts[i:i + batch_size]
-        batch_embs = list(model.embed(batch_texts))
-        all_embeddings.extend(emb.astype(np.float32) for emb in batch_embs)
+        input_ids, attention_mask = _tokenize_texts(batch_texts)
+        embs = _run_backbone(input_ids, attention_mask)
+        for emb in embs:
+            results.append(_l2_normalize(emb))
         if progress_callback:
-            progress_callback(min(i + batch_size, len(texts)), len(texts))
-
-    return all_embeddings
+            progress_callback(min(i + batch_size, total), total)
+    return results
 
 
 def embedding_to_blob(embedding):
@@ -722,54 +819,63 @@ def blob_to_embedding(blob):
     return np.frombuffer(blob, dtype=np.float32)
 
 
-# ==================== 音频 Embedding (MERT-v1-95M) ====================
+# ==================== 音频 Embedding（EmbeddingGemma 2 音频编码器） ====================
 #
-# 使用 m-a-p/MERT-v1-95M 模型提取音频特征（768维）。
-# 首次运行自动从 HuggingFace 下载模型 → 导出 ONNX → 缓存。
-# 后续运行直接加载 ONNX，使用现有 GPU 加速（CUDA/DirectML）。
+# 音频编码器：USM 架构（2 层下采样卷积 + 12 层 Conformer），输入 16kHz 单声道 Mel 特征，
+# 每 40ms 输出 1 个 512 维 soft token；soft token 送入文本 backbone 得到 768 维向量。
+# 每首歌取最多 3 段 × 4 秒片段，逐段编码后 L2 归一化平均。
 
-_AUDIO_OK = None           # 音频依赖是否可用
-_AUDIO_MODEL = None         # ONNX Runtime InferenceSession
-_AUDIO_MODEL_DIM = 768
-_AUDIO_MODEL_NAME = 'm-a-p/MERT-v1-95M'
-_AUDIO_SAMPLE_RATE = 24000  # MERT 输入采样率
-_AUDIO_CLIP_SECONDS = 4     # 每段取 4 秒
-# 取样中心按可播放时长的百分比分布：多点覆盖主歌/副歌/后段，避免只代表单个时间点
+_AUDIO_SAMPLE_RATE = 16000
+_AUDIO_CLIP_SECONDS = 4
+_AUDIO_MAX_CLIPS = 2   # 2 段 × 4 秒（主歌/副歌各一段），兼顾质量与 CPU 编码耗时
 _AUDIO_POSITION_SETS = {
     1: (0.5,),
     2: (0.25, 0.75),
     3: (0.2, 0.5, 0.8),
 }
-_AUDIO_MAX_CLIPS = 3
-_AUDIO_ONNX_FILENAME = 'mert-v1-95m-audio.onnx'
+# Gemma4AudioFeatureExtractor 参数（来自模型 preprocessor_config.json）
+_MEL_FRAME_LENGTH = 320   # 20ms @ 16kHz
+_MEL_HOP_LENGTH = 160     # 10ms
+_MEL_FFT_LENGTH = 512
+_MEL_BINS = 128
+_MEL_FLOOR = 1e-3
+_MEL_FILTERS = None
+_MEL_WINDOW = None
 
 
-def is_audio_available():
-    """检查音频 embedding 依赖是否可用（librosa + soundfile + onnxruntime）"""
-    global _AUDIO_OK
-    if _AUDIO_OK is None:
-        try:
-            import onnxruntime  # noqa: F401
-            import librosa      # noqa: F401
-            import soundfile    # noqa: F401
-            _AUDIO_OK = True
-        except ImportError:
-            _AUDIO_OK = False
-    return _AUDIO_OK
+def _get_mel_tables():
+    """懒加载 Mel 滤波器组与周期 Hann 窗（与 Gemma4AudioFeatureExtractor 一致，纯 numpy 实现避免 librosa 慢导入）"""
+    global _MEL_FILTERS, _MEL_WINDOW
+    if _MEL_FILTERS is None:
+        n_bins = _MEL_FFT_LENGTH // 2 + 1
+        fft_freqs = np.linspace(0.0, _AUDIO_SAMPLE_RATE // 2, n_bins)
+        mel_min = 2595.0 * np.log10(1.0 + 0.0 / 700.0)
+        mel_max = 2595.0 * np.log10(1.0 + 8000.0 / 700.0)
+        mel_freqs = np.linspace(mel_min, mel_max, _MEL_BINS + 2)
+        filter_freqs = 700.0 * (10.0 ** (mel_freqs / 2595.0) - 1.0)
+        filter_diff = np.diff(filter_freqs)
+        slopes = np.expand_dims(filter_freqs, 0) - np.expand_dims(fft_freqs, 1)
+        down_slopes = -slopes[:, :-2] / filter_diff[:-1]
+        up_slopes = slopes[:, 2:] / filter_diff[1:]
+        _MEL_FILTERS = np.maximum(0.0, np.minimum(down_slopes, up_slopes)).astype(np.float32)
+        n = np.arange(_MEL_FRAME_LENGTH)
+        _MEL_WINDOW = (0.5 - 0.5 * np.cos(2 * np.pi * n / _MEL_FRAME_LENGTH)).astype(np.float32)
+    return _MEL_FILTERS, _MEL_WINDOW
 
 
-def get_audio_model_dim():
-    """返回音频 embedding 向量维度"""
-    return _AUDIO_MODEL_DIM
-
-
-def _get_audio_onnx_path():
-    """MERT ONNX 模型路径（统一到 %APPDATA%/melodybox/models/mert/）"""
-    from config.config import Config
-    root = Config.resolve_model_dir()
-    mert_dir = os.path.join(root, 'mert')
-    os.makedirs(mert_dir, exist_ok=True)
-    return os.path.join(mert_dir, 'mert-v1-95m-audio.onnx')
+def _extract_mel(wav):
+    """16kHz 单声道波形 → (T, 128) log-Mel 特征（semicausal padding，与官方一致）"""
+    mel_filters, window = _get_mel_tables()
+    x = np.pad(np.asarray(wav, dtype=np.float32), (_MEL_FRAME_LENGTH // 2, 0), mode='constant')
+    frame_size = _MEL_FRAME_LENGTH + 1
+    num_frames = (len(x) - frame_size) // _MEL_HOP_LENGTH + 1
+    if num_frames <= 0:
+        return None
+    frames = np.lib.stride_tricks.sliding_window_view(x, frame_size)[::_MEL_HOP_LENGTH][:num_frames]
+    frames = frames[:, :-1] * window
+    spec = np.abs(np.fft.rfft(frames, n=_MEL_FFT_LENGTH, axis=-1))
+    mel = np.log(spec @ mel_filters + _MEL_FLOOR)
+    return mel.astype(np.float32)
 
 
 def _get_audio_duration(file_path):
@@ -779,9 +885,11 @@ def _get_audio_duration(file_path):
         info = sf.info(file_path)
         return info.duration
     except Exception:
-        import librosa
-        return librosa.get_duration(path=file_path)
-
+        try:
+            import librosa
+            return librosa.get_duration(path=file_path)
+        except Exception:
+            return None
 
 def _clip_offsets(duration):
     """按百分比取样中心计算起点；短歌自动减少段数并尽量错开。"""
@@ -790,9 +898,7 @@ def _clip_offsets(duration):
         return [0.0]
     if duration <= clip:
         return [0.0]
-    # 仅按可容纳的不重叠段数决定取样点（避免短歌强制取 3 段导致重叠）
     n = min(_AUDIO_MAX_CLIPS, max(1, int(duration // clip)))
-    # 时长刚好容得下 n 段时，均匀铺满，避免中心点取样造成重叠
     if n > 1 and duration <= n * clip + 1.0:
         step = (duration - clip) / (n - 1)
         return [round(i * step, 3) for i in range(n)]
@@ -801,30 +907,52 @@ def _clip_offsets(duration):
     for center in centers:
         start = center * duration - clip / 2
         start = max(0.0, min(duration - clip, start))
-        # 起点过近的段只保留一个（例如刚超过一段长度时）
         if all(abs(start - s) > 0.1 for s in offsets):
             offsets.append(round(start, 3))
     return offsets or [0.0]
 
 
 def _load_audio_segment(file_path, offset, duration):
-    """加载指定片段并转为 24kHz 单声道 float32，失败返回 None。"""
+    """加载指定片段并转为 16kHz 单声道 float32，失败返回 None。
+
+    优先 soundfile + scipy 重采样（避免 librosa 首次导入的数分钟开销），
+    不支持的格式再回退 librosa（项目 bin 目录带 ffmpeg）。
+    """
+    target_samples = _AUDIO_SAMPLE_RATE * duration
+    try:
+        import soundfile as sf
+        from scipy.signal import resample_poly
+        info = sf.info(file_path)
+        sr = info.samplerate
+        start = int(round(max(0.0, offset) * sr))
+        frames = int(round(duration * sr))
+        data, _ = sf.read(file_path, start=start, frames=frames, dtype='float32', always_2d=False)
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        if sr != _AUDIO_SAMPLE_RATE:
+            g = math.gcd(_AUDIO_SAMPLE_RATE, sr)
+            data = resample_poly(data, _AUDIO_SAMPLE_RATE // g, sr // g).astype(np.float32)
+        if len(data) < target_samples:
+            data = np.pad(data, (0, target_samples - len(data)))
+        else:
+            data = data[:target_samples]
+        return data.astype(np.float32)
+    except Exception:
+        pass
     try:
         import librosa
         waveform, sr = librosa.load(
             file_path,
-            sr=None,               # 保持原始采样率
-            mono=True,             # 单声道
+            sr=None,
+            mono=True,
             duration=duration,
             offset=offset,
-            res_type='kaiser_fast'  # 快速重采样（比 kaiser_best 快 2-3 倍）
+            res_type='kaiser_fast',
         )
         if sr != _AUDIO_SAMPLE_RATE:
             waveform = librosa.resample(
-                waveform, orig_sr=sr, target_sr=_AUDIO_SAMPLE_RATE
+                waveform, orig_sr=sr, target_sr=_AUDIO_SAMPLE_RATE, res_type='kaiser_fast'
             )
-        # 确保足够长度（不足则零填充，过长则截断）
-        target_samples = _AUDIO_SAMPLE_RATE * duration
         if len(waveform) < target_samples:
             waveform = np.pad(waveform, (0, target_samples - len(waveform)))
         else:
@@ -839,7 +967,7 @@ def _load_audio_clips(file_path):
     try:
         duration = _get_audio_duration(file_path)
     except Exception:
-        return []
+        duration = None
     clips = []
     for offset in _clip_offsets(duration):
         waveform = _load_audio_segment(file_path, offset, _AUDIO_CLIP_SECONDS)
@@ -860,229 +988,50 @@ def _average_audio_embeddings(embeddings):
     return mean / norm if norm > 0 else mean
 
 
-_pytorch_cache_cleaned = False  # 仅清理一次
-_mert_download_progress = {
-    'status': 'idle',
-    'percent': 0,
-    'downloaded_mb': 0,
-    'total_mb': 370,
-    'message': '',
-}
-_mert_downloaded = threading.Event()  # MERT 下载+导出完成时 set()
-
-
-def is_mert_downloaded():
-    """检查 MERT ONNX 模型是否已就绪（已下载 + 已导出）"""
-    onnx_path = _get_audio_onnx_path()
-    return os.path.isfile(onnx_path)
-
-
-def get_mert_download_progress():
-    """获取 MERT 模型下载进度（供 API 轮询）"""
-    return dict(_mert_download_progress)
-
-
-def wait_for_mert_download(timeout=600):
-    """等待 MERT 下载+导出完成（供 worker 线程调用）"""
-    _mert_downloaded.wait(timeout=timeout)
-
-
-def _cleanup_pytorch_cache():
-    """清理 MERT PyTorch 原始模型缓存和废弃的 fp16 模型（节省 ~478MB）"""
-    global _pytorch_cache_cleaned
-    if _pytorch_cache_cleaned:
-        return
-    _pytorch_cache_cleaned = True
-    try:
-        import shutil
-        from huggingface_hub.constants import HF_HUB_CACHE
-        cache_name = _AUDIO_MODEL_NAME.replace('/', '--')
-        pytorch_cache_dir = os.path.join(HF_HUB_CACHE, f'models--{cache_name}')
-        if os.path.isdir(pytorch_cache_dir):
-            shutil.rmtree(pytorch_cache_dir, ignore_errors=True)
-        # 清理废弃的 fp16 模型文件
-        fp16_path = _get_audio_onnx_path().replace('.onnx', '-fp16.onnx')
-        if os.path.isfile(fp16_path):
-            os.remove(fp16_path)
-    except Exception:
-        pass
-
-
-def _export_mert_to_onnx():
-    """
-    下载 MERT-v1-95M 模型，导出音频编码器为 ONNX 格式。
-    只在首次运行时调用一次，导出后缓存到本地。
-    """
-    global _mert_download_progress
-    try:
-        import torch
-        from transformers import Wav2Vec2Model
-        import onnx  # noqa: F401  torch.onnx.export 需要此模块
-    except ImportError:
-        raise RuntimeError(
-            'ONNX 导出需要 transformers、torch 和 onnx。'
-            '请运行: pip install transformers torch onnx'
-        )
-
-    _mert_download_progress = {
-        'status': 'checking',
-        'percent': 0,
-        'downloaded_mb': 0,
-        'total_mb': 0,
-        'message': '正在检查环境，准备下载音频分析模型...',
+def _encode_audio_waveform(wav):
+    """单段 4 秒波形 → 768 维向量；失败返回 None。"""
+    audio_sess = _get_audio_model()
+    if audio_sess is None:
+        return None
+    mel = _extract_mel(wav)
+    if mel is None or mel.shape[0] < 4:
+        return None
+    input_features = mel[None, :, :].astype(np.float32)
+    input_features_mask = np.ones((1, mel.shape[0]), dtype=bool)
+    audio_feeds = {
+        'input_features': input_features,
+        'input_features_mask': input_features_mask,
     }
-
-    from tqdm import tqdm as _tqdm_base
-
-    class _MertProgressTqdm(_tqdm_base):
-        """自定义 tqdm 类：把 snapshot_download 的实时进度同步到 _mert_download_progress"""
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._last_n = 0
-            self._last_t = time.monotonic()
-
-        def update(self, n=1):
-            super().update(n)
-            if self.total and self.total > 0:
-                dl = round(self.n / (1024 * 1024), 1)
-                total = round(self.total / (1024 * 1024), 0)
-                pct = int(self.n / self.total * 100)
-                # 计算下载速度
-                now = time.monotonic()
-                speed = ''
-                if now > self._last_t and self.n > self._last_n:
-                    rate = (self.n - self._last_n) / (now - self._last_t)
-                    if rate > 1024 * 1024:
-                        speed = f'  {rate / (1024 * 1024):.1f} MB/s'
-                    elif rate > 1024:
-                        speed = f'  {rate / 1024:.0f} KB/s'
-                self._last_n = self.n
-                self._last_t = now
-                _mert_download_progress.update({
-                    'status': 'downloading',
-                    'percent': pct,
-                    'downloaded_mb': dl,
-                    'total_mb': total,
-                    'message': f'正在下载音频分析模型{speed}',
-                })
-
-    local_dir_snapshot = _retry_snapshot_download(
-        _AUDIO_MODEL_NAME,
-        local_dir=None,
-        tqdm_class=_MertProgressTqdm,
-        progress_dict=_mert_download_progress,
-        label='音频分析',
-    )
-
-    _mert_download_progress.update({
-        'status': 'exporting',
-        'percent': 95,
-        'message': '正在准备音频分析引擎...',
-    })
-
-    # 使用 HF 镜像（app.py 已设置 HF_ENDPOINT）
-    model = Wav2Vec2Model.from_pretrained(local_dir_snapshot)
-    model.eval()
-
-    class MERTAudioWrapper(torch.nn.Module):
-        """包装 MERT，输入原始波形，输出时间池化后的 768 维向量"""
-        def __init__(self, base_model):
-            super().__init__()
-            self.base = base_model
-
-        def forward(self, input_values):
-            # input_values: (batch, samples) float32 @ 24kHz
-            outputs = self.base(input_values, output_hidden_states=False)
-            # last_hidden_state: (batch, time_steps, 768)
-            pooled = outputs.last_hidden_state.mean(dim=1)
-            return pooled
-
-    wrapper = MERTAudioWrapper(model)
-    dummy = torch.randn(1, _AUDIO_SAMPLE_RATE * _AUDIO_CLIP_SECONDS)
-
-    onnx_path = _get_audio_onnx_path()
-    torch.onnx.export(
-        wrapper,
-        (dummy,),
-        onnx_path,
-        input_names=['input_values'],
-        output_names=['audio_embedding'],
-        dynamic_axes={
-            'input_values': {0: 'batch', 1: 'time'},
-            'audio_embedding': {0: 'batch'},
-        },
-        opset_version=14,
-        dynamo=False,  # 使用旧版 ONNX 导出，不需要 onnxscript
-    )
-
-    # 释放 PyTorch 模型内存
-    del model, wrapper
-
-    # 清理 PyTorch 原始模型缓存（ONNX 导出后不再需要，节省 ~378MB）
-    _cleanup_pytorch_cache()
-
-    _mert_download_progress.update({
-        'status': 'completed',
-        'percent': 100,
-        'message': '模型准备就绪',
-    })
-    _mert_downloaded.set()
+    try:
+        af = audio_sess.run(None, audio_feeds)[0]
+    except Exception:
+        cpu_audio = _get_cpu_audio_model()
+        if cpu_audio is None or cpu_audio is audio_sess:
+            return None
+        af = cpu_audio.run(None, audio_feeds)[0]
+    if af is None or af.shape[0] <= 0 or not np.isfinite(af).all():
+        return None
+    n = int(af.shape[0])
+    ids = _finalize_ids([_BOA_ID] + [_AUDIO_TOKEN_ID] * n + [_EOA_ID])
+    input_ids = np.array([ids], dtype=np.int64)
+    attention_mask = np.ones_like(input_ids)
+    emb = _run_backbone(input_ids, attention_mask, audio_features=af.astype(np.float32))[0]
+    if not np.isfinite(emb).all():
+        return None
+    return _l2_normalize(emb)
 
 
-def _get_audio_model():
-    """获取或初始化音频 embedding 模型（ONNX Runtime）"""
-    if _AUDIO_MODEL is not None:
-        return _AUDIO_MODEL
-    # 并发保护：预加载线程与音频 worker 会同时调用，避免重复导出/加载
-    with _AUDIO_MODEL_INIT_LOCK:
-        return _init_audio_model()
-
-
-def _init_audio_model():
-    """实际初始化音频模型（调用方需持有 _AUDIO_MODEL_INIT_LOCK）"""
-    global _AUDIO_MODEL
-
-    if not is_audio_available():
-        raise RuntimeError(
-            '音频 embedding 依赖未安装。'
-            '请运行: pip install librosa soundfile'
-        )
-
-    if _AUDIO_MODEL is None:
-        onnx_path = _get_audio_onnx_path()
-
-        # 首次使用：导出 ONNX
-        if not os.path.exists(onnx_path):
-            _export_mert_to_onnx()
-        else:
-            # ONNX 已存在，尝试清理残留的 PyTorch 缓存（仅执行一次）
-            _cleanup_pytorch_cache()
-            # 标记 MERT 就绪（无需下载）
-            _mert_download_progress.update({
-                'status': 'completed',
-                'percent': 100,
-                'message': '模型已就绪',
-            })
-            _mert_downloaded.set()
-
-        import onnxruntime as ort
-        providers = _detect_providers()
-
-        sess_options = ort.SessionOptions()
-        sess_options.graph_optimization_level = (
-            ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        )
-        # 只有回退到 CPU 时才限制线程数：GPU 推理时不需要，而 CPU 推理默认
-        # 会吃满所有核心，导致整机卡顿
-        if providers and providers[0] == 'CPUExecutionProvider':
-            sess_options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
-        _AUDIO_MODEL = ort.InferenceSession(
-            onnx_path,
-            sess_options=sess_options,
-            providers=providers,
-        )
-
-    return _AUDIO_MODEL
+def _encode_song_audio(file_path):
+    """编码单首歌曲音频（多段平均），失败返回 None。"""
+    clips = _load_audio_clips(file_path)
+    if not clips:
+        return None
+    embs = []
+    for wav in clips:
+        emb = _encode_audio_waveform(wav)
+        if emb is not None:
+            embs.append(emb)
+    return _average_audio_embeddings(embs) if embs else None
 
 
 def encode_audio_batch(clips, batch_size=8, progress_callback=None):
@@ -1091,87 +1040,170 @@ def encode_audio_batch(clips, batch_size=8, progress_callback=None):
 
     Args:
         clips: list of (song_id, file_path) tuples
-        batch_size: 每批处理的歌曲数（每首歌内部再取多段）
+        batch_size: 兼容旧接口（逐首处理）
         progress_callback: callable(done, total) 进度回调（按歌曲计数）
 
     Returns:
         list of (song_id, embedding_numpy_array_or_None)
     """
-    model = _get_audio_model()
-    if model is None:
-        return [(sid, None) for sid, _ in clips]
-
     total = len(clips)
     if total == 0:
         return []
-    batch_size = max(1, min(batch_size, total))
+    if _get_audio_model() is None or _get_model() is None:
+        return [(sid, None) for sid, _ in clips]
     results = []
-
-    _audio_gpu_failed = False
-
-    for offset in range(0, total, batch_size):
-        batch = clips[offset:offset + batch_size]
-
-        # 加载音频波形：一首歌可能对应多个取样片段
-        waveforms = []
-        per_song_indices = {i: [] for i in range(len(batch))}
-        for i, (song_id, file_path) in enumerate(batch):
-            for waveform in _load_audio_clips(file_path):
-                per_song_indices[i].append(len(waveforms))
-                waveforms.append(waveform)
-
-        if waveforms:
-            stacked = np.stack(waveforms, axis=0)
-            try:
-                outputs = model.run(None, {'input_values': stacked})
-            except Exception as e:
-                err = str(e)
-                if not _audio_gpu_failed and ('Gelu' in err or 'Dml' in err or 'UnicodeDecodeError' in repr(e) or '0x8007000E' in err):
-                    _audio_gpu_failed = True
-                    global _AUDIO_MODEL
-                    _AUDIO_MODEL = None
-                    import onnxruntime as ort
-                    sess_options = ort.SessionOptions()
-                    sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-                    sess_options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
-                    onnx_path = _get_audio_onnx_path()
-                    _AUDIO_MODEL = ort.InferenceSession(
-                        onnx_path, sess_options=sess_options,
-                        providers=['CPUExecutionProvider'],
-                    )
-                    model = _AUDIO_MODEL
-                    outputs = model.run(None, {'input_values': stacked})
-                else:
-                    raise
-
-            embeddings = outputs[0]
-            for i, (song_id, _file_path) in enumerate(batch):
-                indices = per_song_indices.get(i) or []
-                if not indices:
-                    results.append((song_id, None))
-                    continue
-                clip_embs = [embeddings[j].astype(np.float32) for j in indices]
-                results.append((song_id, _average_audio_embeddings(clip_embs)))
-                # 逐首上报，前端轮询到就是最新完成数，不必等整批结束
-                if progress_callback:
-                    progress_callback(min(offset + i + 1, total), total)
-        else:
-            for song_id, _file_path in batch:
-                results.append((song_id, None))
-
+    for i, (song_id, file_path) in enumerate(clips):
+        try:
+            emb = _encode_song_audio(file_path)
+        except Exception:
+            emb = None
+        results.append((song_id, emb))
+        if progress_callback:
+            progress_callback(i + 1, total)
     return results
 
 
 def encode_single_audio(file_path):
     """编码单首歌曲的音频（多段平均），返回 numpy array 或 None"""
-    model = _get_audio_model()
-    if model is None:
+    if _get_audio_model() is None or _get_model() is None:
         return None
-    song_clips = _load_audio_clips(file_path)
-    if not song_clips:
+    return _encode_song_audio(file_path)
+
+
+# ==================== 封面图像 Embedding（EmbeddingGemma 2 视觉编码器） ====================
+#
+# 视觉编码器：ViT（patch 16，280 soft tokens/图），封面预处理与 Gemma4ImageProcessor 一致：
+# 保持宽高比缩放到 48 的倍数 → /255 → 切成 16x16 patch → 位置编码；soft token 送入 backbone。
+
+_VISION_PATCH_SIZE = 16
+_VISION_POOLING = 3
+# 140 soft tokens（patches 1260）：显存峰值约为 280 预算的 1/3，封面语义质量仍可接受
+_VISION_MAX_SOFT_TOKENS = 140
+_VISION_MAX_PATCHES = _VISION_MAX_SOFT_TOKENS * _VISION_POOLING ** 2  # 1260
+
+
+def _aspect_resize_size(height, width):
+    """保持宽高比，计算不超过 patch 预算且为 pooling*patch 倍数的目标尺寸（与官方一致）"""
+    patch = _VISION_PATCH_SIZE
+    side_mult = _VISION_POOLING * patch
+    max_patches = _VISION_MAX_PATCHES
+    total_px = height * width
+    target_px = max_patches * (patch ** 2)
+    factor = math.sqrt(target_px / total_px)
+    ideal_height = factor * height
+    ideal_width = factor * width
+    target_height = int(math.floor(ideal_height / side_mult)) * side_mult
+    target_width = int(math.floor(ideal_width / side_mult)) * side_mult
+    max_side_length = (max_patches // _VISION_POOLING ** 2) * side_mult
+    if target_height == 0 and target_width == 0:
+        target_height = side_mult
+        target_width = side_mult
+    elif target_height == 0:
+        target_height = side_mult
+        target_width = min(int(math.floor(width / height)) * side_mult, max_side_length)
+    elif target_width == 0:
+        target_width = side_mult
+        target_height = min(int(math.floor(height / width)) * side_mult, max_side_length)
+    return target_height, target_width
+
+
+def _preprocess_cover(image_path):
+    """封面图片 → (pixel_values, position_ids, num_soft_tokens)；失败返回 None。"""
+    from PIL import Image
+    with Image.open(image_path) as im:
+        im = im.convert('RGB')
+        w, h = im.size
+        if w <= 0 or h <= 0:
+            return None
+        th, tw = _aspect_resize_size(h, w)
+        resample = getattr(Image, 'Resampling', Image).BICUBIC
+        im2 = im.resize((tw, th), resample)
+        arr = np.asarray(im2, dtype=np.float32) / 255.0
+    arr = arr.transpose(2, 0, 1)  # (3, H, W)
+    patch = _VISION_PATCH_SIZE
+    ph, pw = th // patch, tw // patch
+    patches = arr.reshape(3, ph, patch, pw, patch).transpose(1, 3, 2, 4, 0).reshape(ph * pw, -1)
+    grid_x, grid_y = np.meshgrid(np.arange(pw), np.arange(ph), indexing='xy')
+    positions = np.stack([grid_x, grid_y], axis=-1).reshape(ph * pw, 2).astype(np.int64)
+    num_patches = patches.shape[0]
+    if num_patches > _VISION_MAX_PATCHES:
         return None
-    stacked = np.stack(song_clips, axis=0)
-    outputs = model.run(None, {'input_values': stacked})
-    return _average_audio_embeddings(
-        [emb.astype(np.float32) for emb in outputs[0]]
-    )
+    pixel_values = np.zeros((1, _VISION_MAX_PATCHES, patch * patch * 3), dtype=np.float32)
+    position_ids = np.full((1, _VISION_MAX_PATCHES, 2), -1, dtype=np.int64)
+    pixel_values[0, :num_patches] = patches
+    position_ids[0, :num_patches] = positions
+    num_soft_tokens = num_patches // (_VISION_POOLING ** 2)
+    if num_soft_tokens <= 0:
+        return None
+    return pixel_values, position_ids, num_soft_tokens
+
+
+def _encode_cover(cover_path):
+    """编码单张封面 → 768 维向量；失败返回 None。"""
+    vision_sess = _get_vision_model()
+    if vision_sess is None:
+        return None
+    try:
+        prep = _preprocess_cover(cover_path)
+    except Exception:
+        return None
+    if prep is None:
+        return None
+    pixel_values, position_ids, _num_soft = prep
+    vision_feeds = {
+        'pixel_values': pixel_values,
+        'pixel_position_ids': position_ids,
+    }
+    try:
+        imf = vision_sess.run(None, vision_feeds)[0]
+    except Exception:
+        cpu_vision = _get_cpu_vision_model()
+        if cpu_vision is None or cpu_vision is vision_sess:
+            return None
+        imf = cpu_vision.run(None, vision_feeds)[0]
+    if imf is None or imf.shape[0] <= 0 or not np.isfinite(imf).all():
+        return None
+    n = int(imf.shape[0])
+    ids = _finalize_ids([_BOI_ID] + [_IMAGE_TOKEN_ID] * n + [_EOI_ID])
+    input_ids = np.array([ids], dtype=np.int64)
+    attention_mask = np.ones_like(input_ids)
+    emb = _run_backbone(input_ids, attention_mask, image_features=imf.astype(np.float32))[0]
+    if not np.isfinite(emb).all():
+        return None
+    return _l2_normalize(emb)
+
+
+def encode_image_batch(items, progress_callback=None):
+    """
+    批量生成封面图像 embedding（同封面只编码一次）。
+
+    Args:
+        items: list of (song_id, cover_path) tuples
+        progress_callback: callable(done, total) 进度回调
+
+    Returns:
+        list of (song_id, embedding_numpy_array_or_None)
+    """
+    total = len(items)
+    if total == 0:
+        return []
+    if _get_vision_model() is None or _get_model() is None:
+        return [(sid, None) for sid, _ in items]
+    cache = {}
+    results = []
+    for i, (song_id, cover_path) in enumerate(items):
+        emb = None
+        if cover_path and os.path.isfile(cover_path):
+            key = (cover_path, os.path.getmtime(cover_path))
+            if key in cache:
+                emb = cache[key]
+            else:
+                try:
+                    emb = _encode_cover(cover_path)
+                except Exception:
+                    emb = None
+                cache[key] = emb
+        results.append((song_id, emb))
+        if progress_callback:
+            progress_callback(i + 1, total)
+    return results

@@ -24,9 +24,9 @@
       <section class="section">
 
         <!-- embedding 未生成提示 -->
-        <div v-if="(aiStore.embeddingStatus.pending > 0 || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.generating || generatingEmbeddings) && libraryStore.tracks.length > 0" class="embedding-banner">
+        <div v-if="(aiStore.embeddingStatus.pending > 0 || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.image_processing || aiStore.embeddingStatus.generating || generatingEmbeddings) && libraryStore.tracks.length > 0" class="embedding-banner">
           <div v-if="aiStore.embeddingStatus.st_available === false" class="embedding-banner__content">
-            <span>需要安装 fastembed 以启用 AI 推荐</span>
+            <span>需要安装 onnxruntime/tokenizers 以启用 AI 推荐</span>
             <el-button type="primary" size="small" @click="copyInstallCmd">
               复制安装命令
             </el-button>
@@ -36,7 +36,7 @@
             <div class="progress-bar-wrap"><div class="progress-bar progress-bar--indeterminate"></div></div>
             <span style="font-size: 12px; color: var(--text-secondary);">应用重启后将自动使用 GPU 继续生成向量</span>
           </div>
-          <div v-else-if="generatingEmbeddings || aiStore.embeddingStatus.text_processing || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.generating" class="embedding-banner__content" style="flex-direction: column; align-items: stretch; gap: 8px;">
+          <div v-else-if="generatingEmbeddings || aiStore.embeddingStatus.text_processing || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.image_processing || aiStore.embeddingStatus.generating" class="embedding-banner__content" style="flex-direction: column; align-items: stretch; gap: 8px;">
             <!-- 文本分析进度条 -->
             <div style="display: flex; flex-direction: column; gap: 3px;">
               <div style="display: flex; align-items: center; gap: 8px;">
@@ -55,9 +55,18 @@
               </div>
               <span style="font-size: 11px; color: var(--text-tertiary); padding-left: 64px;">{{ mertDisplayText }}</span>
             </div>
+            <!-- 封面特征进度条 -->
+            <div style="display: flex; flex-direction: column; gap: 3px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-weight: 600; min-width: 56px;">封面特征</span>
+                <div class="progress-bar-wrap" style="flex: 1;"><div class="progress-bar progress-bar--active progress-bar--image" :style="{ width: imageDisplayPct + '%' }"></div></div>
+                <span style="font-size: 12px; color: var(--text-secondary); min-width: 80px; text-align: right;">{{ imageDisplayCount }}</span>
+              </div>
+              <span style="font-size: 11px; color: var(--text-tertiary); padding-left: 64px;">{{ imageDisplayText }}</span>
+            </div>
           </div>
           <div v-else class="embedding-banner__content">
-            <span>AI 推荐需要先生成歌曲文本语义与音频特征向量（每首约4KB）</span>
+            <span>AI 推荐需要先生成歌曲文本语义、音频特征与封面特征向量（每首约 4KB）</span>
             <el-button type="primary" size="small" @click="handleGenerateEmbeddings" :loading="false">一键生成向量</el-button>
           </div>
         </div>
@@ -395,25 +404,41 @@ const audioProgressPct = computed(() => {
   return st.audio_total > 0 ? (st.audio_done / st.audio_total * 100) : 0
 })
 
+const imageProgressPct = computed(() => {
+  const st = aiStore.embeddingStatus
+  return st.image_total > 0 ? (st.image_done / st.image_total * 100) : 0
+})
+
+// 推理后端显示标签（CUDA → GPU，否则 CPU）
+const providerLabel = computed(() => (
+  String(aiStore.embeddingStatus.provider || '').includes('CUDA') ? 'GPU' : 'CPU'
+))
+
 // 状态文本
 const textStatusText = computed(() => {
   const st = aiStore.embeddingStatus
   if (!st.text_processing && st.done === st.total && st.total > 0) return '✅ 已完成'
-  if (st.text_provider === 'CPU') return '正在分析文本语义 (CPU) ...'
-  if (st.text_provider === 'GPU') return '⚡ 已切换 GPU 加速分析...'
+  if (st.text_processing) return `正在分析文本语义 (${providerLabel.value}) ...`
   return ''
 })
 
 const audioStatusText = computed(() => {
   const st = aiStore.embeddingStatus
   if (!st.audio_processing && st.audio_done === st.audio_total && st.audio_total > 0) return '✅ 已完成'
-  if (st.audio_processing) return '正在分析音频特征 (GPU)...'
+  if (st.audio_processing) return `正在分析音频特征 (${providerLabel.value})...`
   return ''
 })
 
-// E5 显示状态（下载中 / 编码中 / 已完成）
+const imageStatusText = computed(() => {
+  const st = aiStore.embeddingStatus
+  if (!st.image_processing && st.image_done === st.image_total && st.image_total > 0) return '✅ 已完成'
+  if (st.image_processing) return `正在分析封面特征 (${providerLabel.value})...`
+  return ''
+})
+
+// 模型下载/文本编码显示状态（下载中 / 编码中 / 已完成）
 const e5DisplayPct = computed(() => {
-  const dl = aiStore.embeddingStatus.e5_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
   if (dl && dl.status === 'downloading') return dl.percent || 0
   if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return 1
   return textProgressPct.value
@@ -427,62 +452,89 @@ const formatDownload = (dlMb, totalMb) => {
 }
 
 const e5DisplayCount = computed(() => {
-  const dl = aiStore.embeddingStatus.e5_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
   if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return '...'
   if (dl && dl.status === 'downloading') return formatDownload(dl.downloaded_mb || 0, dl.total_mb || 0)
   return `${aiStore.embeddingStatus.text_done ?? aiStore.embeddingStatus.done}/${aiStore.embeddingStatus.text_total ?? aiStore.embeddingStatus.total}`
 })
 
 const e5DisplayText = computed(() => {
-  const dl = aiStore.embeddingStatus.e5_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
   if (dl && (dl.status === 'downloading' || dl.status === 'checking' || dl.status === 'preparing' || dl.status === 'retrying'))
     return dl.message || ''
-  if (dl && dl.status === 'error') return dl.message || '文本分析模型加载失败'
+  if (dl && dl.status === 'error') return dl.message || 'AI 模型加载失败'
   if (dl && dl.status === 'completed' && !aiStore.embeddingStatus.text_processing) {
     const st = aiStore.embeddingStatus
     // 文本已全部编码完成（本轮或上一轮），显示已完成；否则仍在加载引擎
     if (st.text_done === st.text_total && st.text_total > 0)
       return '✅ 已完成'
-    return '正在加载文本分析引擎...'
+    return '正在加载 AI 模型...'
   }
   const base = textStatusText.value
   const eta = formatEta(aiStore.embeddingStatus.text_eta_sec)
   return eta ? `${base} · ${eta}` : base
 })
 
-// MERT 显示状态（下载中 / 导出中 / 编码中 / 已完成）
+// 音频显示状态（模型下载 / 编码中 / 已完成）
 const mertDisplayPct = computed(() => {
-  const dl = aiStore.embeddingStatus.mert_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.mert_download
   if (dl && dl.status === 'downloading') return dl.percent || 0
   if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return 1
-  if (dl && dl.status === 'exporting') return dl.percent || 0
   return audioProgressPct.value
 })
 const mertDisplayCount = computed(() => {
-  const dl = aiStore.embeddingStatus.mert_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.mert_download
   if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return '...'
   if (dl && dl.status === 'downloading') return formatDownload(dl.downloaded_mb || 0, dl.total_mb || 0)
-  if (dl && dl.status === 'exporting') return '...'
   const st = aiStore.embeddingStatus
   if (st.audio_total > 0) return `${st.audio_done}/${st.audio_total}`
   return '...'
 })
 const mertDisplayText = computed(() => {
-  const dl = aiStore.embeddingStatus.mert_download
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.mert_download
   if (dl && (dl.status === 'downloading' || dl.status === 'checking' || dl.status === 'preparing' || dl.status === 'retrying'))
     return dl.message || ''
-  if (dl && dl.status === 'exporting') return '正在准备音频分析引擎...'
-  if (dl && dl.status === 'error') return dl.message || '音频分析模型加载失败'
-  // 下载完成但模型还未就绪（wait_for_mert_download 仍在等待 ONNX 导出）
+  if (dl && dl.status === 'error') return dl.message || 'AI 模型加载失败'
   if (dl && dl.status === 'completed' && !aiStore.embeddingStatus.audio_processing) {
     const st = aiStore.embeddingStatus
     // 如果音频已经全部编码完成（上一轮已生成），直接显示已完成
     if (st.audio_done === st.audio_total && st.audio_total > 0)
       return '✅ 已完成'
-    return '正在准备音频分析引擎...'
+    return '正在加载 AI 模型...'
   }
   const base = audioStatusText.value
   const eta = formatEta(aiStore.embeddingStatus.audio_eta_sec)
+  return eta ? `${base} · ${eta}` : base
+})
+
+// 封面特征显示状态（与文本/音频共用同一个模型下载进度）
+const imageDisplayPct = computed(() => {
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
+  if (dl && dl.status === 'downloading') return dl.percent || 0
+  if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return 1
+  return imageProgressPct.value
+})
+const imageDisplayCount = computed(() => {
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
+  if (dl && (dl.status === 'checking' || dl.status === 'preparing')) return '...'
+  if (dl && dl.status === 'downloading') return formatDownload(dl.downloaded_mb || 0, dl.total_mb || 0)
+  const st = aiStore.embeddingStatus
+  if (st.image_total > 0) return `${st.image_done}/${st.image_total}`
+  return '...'
+})
+const imageDisplayText = computed(() => {
+  const dl = aiStore.embeddingStatus.model_download || aiStore.embeddingStatus.e5_download
+  if (dl && (dl.status === 'downloading' || dl.status === 'checking' || dl.status === 'preparing' || dl.status === 'retrying'))
+    return dl.message || ''
+  if (dl && dl.status === 'error') return dl.message || 'AI 模型加载失败'
+  if (dl && dl.status === 'completed' && !aiStore.embeddingStatus.image_processing) {
+    const st = aiStore.embeddingStatus
+    if (st.image_done === st.image_total && st.image_total > 0)
+      return '✅ 已完成'
+    return '正在加载 AI 模型...'
+  }
+  const base = imageStatusText.value
+  const eta = formatEta(aiStore.embeddingStatus.image_eta_sec)
   return eta ? `${base} · ${eta}` : base
 })
 
@@ -753,6 +805,7 @@ const isGeneratingVectors = computed(() =>
   generatingEmbeddings.value ||
   !!aiStore.embeddingStatus.text_processing ||
   !!aiStore.embeddingStatus.audio_processing ||
+  !!aiStore.embeddingStatus.image_processing ||
   !!aiStore.embeddingStatus.generating
 )
 const showRecCards = computed(() => hasVectors.value && !isGeneratingVectors.value)
@@ -760,7 +813,7 @@ const showRecCards = computed(() => hasVectors.value && !isGeneratingVectors.val
 // 后端空闲态（与是否正在生成本地标志无关）
 const statusIdle = computed(() => {
   const st = aiStore.embeddingStatus
-  return (st.pending || 0) === 0 && !st.text_processing && !st.audio_processing && !st.generating
+  return (st.pending || 0) === 0 && !st.text_processing && !st.audio_processing && !st.image_processing && !st.generating
 })
 
 // 自愈：轮询是单实例的，切换页面时 onActivated 新建轮询会顶掉带复位回调的旧轮询，
@@ -835,7 +888,7 @@ async function handleGenerateEmbeddings() {
     const res = await fetch(apiUrl('/api/ai/model-dir'))
     if (res.ok) {
       const data = await res.json()
-      modelPath = data.model_cache_dir || 'C:\\Users\\用户名\\.cache\\huggingface'
+      modelPath = data.model_cache_dir || '%APPDATA%\\melodybox\\models'
     }
   } catch {}
 
@@ -846,8 +899,8 @@ async function handleGenerateEmbeddings() {
     await modal.confirm({
       title: tooSmall ? '曲库较小，仍要生成向量？' : '确认生成 AI 向量',
       message: tooSmall
-        ? `当前音乐库共 ${trackCount} 首，样本较少，AI 推荐的结果可能比较有限。\n\n即将为所有歌曲生成文本语义与音频特征向量，首次运行需下载两个 AI 模型（共约 2.3GB）。\n\n${resourceTip}\n\n模型存放路径: ${modelPath}`
-        : `即将为所有歌曲生成文本语义与音频特征向量，首次运行需下载两个 AI 模型（共约 2.3GB）。\n\n${resourceTip}\n\n模型存放路径: ${modelPath}\n\n当前曲库共 ${trackCount} 首歌曲，生成后可启用AI智能推荐。`,
+        ? `当前音乐库共 ${trackCount} 首，样本较少，AI 推荐的结果可能比较有限。\n\n即将为所有歌曲生成文本、音频与封面特征向量，首次运行需下载 AI 模型 EmbeddingGemma 2（约 760MB）。\n\n${resourceTip}\n\n模型存放路径: ${modelPath}`
+        : `即将为所有歌曲生成文本、音频与封面特征向量，首次运行需下载 AI 模型 EmbeddingGemma 2（约 760MB）。\n\n${resourceTip}\n\n模型存放路径: ${modelPath}\n\n当前曲库共 ${trackCount} 首歌曲，生成后可启用AI智能推荐。`,
       confirmText: tooSmall ? '仍要生成' : '开始生成',
     })
   } catch {
@@ -868,7 +921,7 @@ async function handleGenerateEmbeddings() {
   // 如果 generateEmbeddings 已经完成（pending=0 且音频也完成的情况），即时清理
   setTimeout(async () => {
     await aiStore.loadEmbeddingStatus()
-    if (aiStore.embeddingStatus.pending === 0 && !aiStore.embeddingStatus.audio_processing && !aiStore.embeddingStatus.generating) {
+    if (aiStore.embeddingStatus.pending === 0 && !aiStore.embeddingStatus.audio_processing && !aiStore.embeddingStatus.image_processing && !aiStore.embeddingStatus.generating) {
       stop()
       generatingEmbeddings.value = false
       await aiStore.loadRecommendations()
@@ -877,7 +930,7 @@ async function handleGenerateEmbeddings() {
 }
 
 async function copyInstallCmd() {
-  const cmd = 'pip install fastembed langdetect'
+  const cmd = 'pip install onnxruntime-gpu tokenizers pillow'
   try {
     await navigator.clipboard.writeText(cmd)
     alert('已复制: ' + cmd)
@@ -912,9 +965,9 @@ watch(() => libraryStore.tracks.length, async (newLen, oldLen) => {
   }
 })
 
-// embedding 就绪后加载推荐预览（文本完成且音频也不在处理时才刷新）
+// embedding 就绪后加载推荐预览（文本完成且音频/封面都不在处理时才刷新）
 watch(() => aiStore.embeddingStatus.pending, (pending, oldPending) => {
-  if (pending === 0 && oldPending > 0 && !aiStore.embeddingStatus.audio_processing) {
+  if (pending === 0 && oldPending > 0 && !aiStore.embeddingStatus.audio_processing && !aiStore.embeddingStatus.image_processing) {
     aiStore.loadPreviews(true)
   }
 })
@@ -934,7 +987,7 @@ onActivated(async () => {
     aiStore.loadPreviews()
   }
   // 自动补齐正在后台跑：启动 1 秒轮询，保证进度与剩余时间可见
-  if (aiStore.embeddingStatus.text_processing || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.generating) {
+  if (aiStore.embeddingStatus.text_processing || aiStore.embeddingStatus.audio_processing || aiStore.embeddingStatus.image_processing || aiStore.embeddingStatus.generating) {
     aiStore.pollEmbeddingStatus(1000, async () => {
       generatingEmbeddings.value = false
       await aiStore.loadEmbeddingStatus()
@@ -1020,6 +1073,11 @@ onActivated(async () => {
 }
 .progress-bar--audio {
   background: linear-gradient(90deg, #10b981, #34d399);
+  background-size: 200% 100%;
+  animation: progressShimmer 1.5s ease-in-out infinite;
+}
+.progress-bar--image {
+  background: linear-gradient(90deg, #8b5cf6, #a78bfa);
   background-size: 200% 100%;
   animation: progressShimmer 1.5s ease-in-out infinite;
 }

@@ -40,6 +40,11 @@ from services.profile import get_profile
 
 logger = logging.getLogger('melodybox.recommend')
 
+# 同专辑/同封面候选的封面相似度惩罚系数：
+# 同专辑歌曲封面完全一致（cos=1.0），若不去偏会让同专辑歌曲靠封面分垄断推荐，
+# 封面只应贡献「跨专辑的视觉气质相似」，同专辑连听交给 MMR/专辑逻辑
+IMAGE_SAME_ALBUM_PENALTY = 0.1
+
 
 # ==================== 兼容旧接口 ====================
 
@@ -64,6 +69,31 @@ def cosine_similarity(a, b):
     if na == 0 or nb == 0:
         return 0.0
     return float(np.dot(a, b) / (na * nb))
+
+
+def _norm_album(song):
+    """规范化专辑名；未知/空专辑返回空串（不参与同专辑判定）。"""
+    al = (song.get('album') or '').strip().lower()
+    return '' if not al or al == '未知专辑' else al
+
+
+def _same_album_or_cover(a, b):
+    """两首歌是否同专辑或共用同一封面路径（封面去偏判定）。"""
+    al1, al2 = _norm_album(a), _norm_album(b)
+    if al1 and al1 == al2:
+        return True
+    c1 = (a.get('cover_url') or '').strip()
+    c2 = (b.get('cover_url') or '').strip()
+    return bool(c1 and c1 == c2)
+
+
+def _is_ref_album_or_cover(song, ref_albums, ref_covers):
+    """候选是否与参考集合（最近听过的歌曲）同专辑或同封面。"""
+    al = _norm_album(song)
+    if al and al in ref_albums:
+        return True
+    cv = (song.get('cover_url') or '').strip()
+    return bool(cv and cv in ref_covers)
 
 
 def genre_match_score(genre_a, genre_b):
@@ -271,9 +301,27 @@ def _recommend_comprehensive(ctx):
                  if profile.get('text_vec') is not None else {})
     audio_sims = (store.audio_similarity(profile['audio_vec'])
                   if profile.get('audio_vec') is not None else {})
+    image_sims = (store.image_similarity(profile['image_vec'])
+                  if profile.get('image_vec') is not None else {})
     have_profile_audio = profile.get('audio_vec') is not None
+    have_profile_image = profile.get('image_vec') is not None
     genre_dist = profile.get('genre_dist') or {}
     lang_dist = profile.get('lang_dist') or {}
+
+    # 同专辑去偏：最近听过的专辑/封面在封面相似度项上乘惩罚，
+    # 让封面只贡献跨专辑的视觉气质相似，避免同专辑歌曲靠同封面垄断 top-k
+    ref_albums, ref_covers = set(), set()
+    if have_profile_image:
+        for rid in (profile.get('recent_ids') or [])[:200]:
+            rs = store.id_to_song.get(rid)
+            if not rs:
+                continue
+            al = _norm_album(rs)
+            if al:
+                ref_albums.add(al)
+            cv = (rs.get('cover_url') or '').strip()
+            if cv:
+                ref_covers.add(cv)
 
     rows = []
     for s in candidates:
@@ -281,6 +329,7 @@ def _recommend_comprehensive(ctx):
         feats = {
             'text': text_sims.get(sid, 0.0),
             'audio': audio_sims.get(sid, 0.0),
+            'image': image_sims.get(sid, 0.0),
             'genre': sum(
                 w * genre_match_score(g, s.get('genre') or '')
                 for g, w in genre_dist.items()
@@ -290,7 +339,7 @@ def _recommend_comprehensive(ctx):
         rows.append((feats, s))
 
     # 特征级 min-max 归一化（先整列算，再逐行取值）
-    feature_keys = ['text', 'audio', 'genre', 'lang']
+    feature_keys = ['text', 'audio', 'image', 'genre', 'lang']
     norm_cols = {
         k: _minmax([f[k] for f, _ in rows])
         for k in feature_keys
@@ -298,9 +347,21 @@ def _recommend_comprehensive(ctx):
     scored = []
     for i, (feats, s) in enumerate(rows):
         has_song_audio = have_profile_audio and s['id'] in store.audio_song_set
-        weights = COMPREHENSIVE_WEIGHTS if has_song_audio \
+        has_song_image = have_profile_image and s['id'] in store.image_song_set
+        base = COMPREHENSIVE_WEIGHTS if has_song_audio \
             else COMPREHENSIVE_FALLBACK_WEIGHTS
-        score = sum(weights[k] * norm_cols[k][i] for k in weights)
+        # 缺失模态的权重剔除后按剩余权重归一化，避免无封面/无音频歌曲被恒定拉低
+        weights = {
+            k: w for k, w in base.items()
+            if k != 'image' or has_song_image
+        }
+        total_w = sum(weights.values()) or 1.0
+        score = 0.0
+        for k, w in weights.items():
+            v = norm_cols[k][i]
+            if k == 'image' and has_song_image and _is_ref_album_or_cover(s, ref_albums, ref_covers):
+                v *= IMAGE_SAME_ALBUM_PENALTY
+            score += (w / total_w) * v
         scored.append((score, s))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -429,7 +490,7 @@ def _mood_from_table(db, mood, exclude, limit):
 def _mood_fallback(ctx, mood, exclude):
     """song_mood_scores 为空时：实时编码情绪查询文本 + 余弦。"""
     store = ctx['store']
-    # 没有任何文本向量时直接返回，避免为了空结果加载整个 E5 模型
+    # 没有任何文本向量时直接返回，避免为了空结果加载整个 AI 模型
     if not store.text_song_set:
         return []
     try:
@@ -462,15 +523,32 @@ def _recommend_similar(ctx):
                  if sid in store.text_song_set else {})
     audio_sims = (store.audio_similarity(store.audio_embedding(sid))
                   if sid in store.audio_song_set else {})
+    image_sims = (store.image_similarity(store.image_embedding(sid))
+                  if sid in store.image_song_set else {})
 
     scored = []
     for s in store.songs:
         if s['id'] == sid or s['id'] not in store.text_song_set:
             continue
         text_sim = text_sims.get(s['id'], 0.0)
-        if sid in store.audio_song_set and s['id'] in store.audio_song_set:
-            score = (SIMILAR_WEIGHTS['text'] * text_sim
-                     + SIMILAR_WEIGHTS['audio'] * audio_sims.get(s['id'], 0.0))
+        cand_has_audio = sid in store.audio_song_set and s['id'] in store.audio_song_set
+        cand_has_image = sid in store.image_song_set and s['id'] in store.image_song_set
+        if cand_has_audio or cand_has_image:
+            weights = {'text': SIMILAR_WEIGHTS['text']}
+            if cand_has_audio:
+                weights['audio'] = SIMILAR_WEIGHTS['audio']
+            if cand_has_image:
+                weights['image'] = SIMILAR_WEIGHTS['image']
+            total_w = sum(weights.values()) or 1.0
+            score = weights['text'] / total_w * text_sim
+            if cand_has_audio:
+                score += weights['audio'] / total_w * audio_sims.get(s['id'], 0.0)
+            if cand_has_image:
+                img_sim = image_sims.get(s['id'], 0.0)
+                # 同专辑/同封面候选去偏：封面只贡献跨专辑的视觉气质相似
+                if _same_album_or_cover(target, s):
+                    img_sim *= IMAGE_SAME_ALBUM_PENALTY
+                score += weights['image'] / total_w * img_sim
         else:
             score = text_sim
         scored.append((score, s))

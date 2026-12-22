@@ -9,6 +9,7 @@ MelodyBox AI 推荐路由（重构版）
 - 模型缓存目录管理
 """
 from flask import Blueprint, request, jsonify, current_app
+import os
 import threading
 import time
 import hashlib
@@ -19,6 +20,7 @@ from utils.cache import cache
 from config.recommend_config import (
     TEXT_VECTOR_VERSION,
     AUDIO_VECTOR_VERSION,
+    IMAGE_VECTOR_VERSION,
     RECOMMEND_CACHE_TTL,
 )
 
@@ -27,8 +29,11 @@ ai_bp = Blueprint('ai', __name__, url_prefix='/api/ai')
 # embedding 生成状态（模块级标志，供前端轮询）
 _generating_text_embeddings = False
 _generating_audio_embeddings = False
+_generating_image_embeddings = False
 _audio_total = 0
 _audio_done_count = 0
+_image_total = 0
+_image_done_count = 0
 _text_total = 0
 _text_done_count = 0
 _text_use_gpu = False
@@ -43,6 +48,7 @@ _ETA_WINDOW_SEC = 12.0
 _eta_state = {
     'text': {'samples': deque(maxlen=24), 'phase': '', 'eta': None, 'rate': 0.0},
     'audio': {'samples': deque(maxlen=24), 'phase': '', 'eta': None, 'rate': 0.0},
+    'image': {'samples': deque(maxlen=24), 'phase': '', 'eta': None, 'rate': 0.0},
 }
 
 
@@ -186,11 +192,19 @@ def embedding_status():
             (AUDIO_VECTOR_VERSION,)
         )
         audio_done_db = cursor.fetchone()['done']
+
+        cursor.execute(
+            'SELECT COUNT(*) as done FROM song_vectors '
+            'WHERE image_vec IS NOT NULL AND image_version = ?',
+            (IMAGE_VECTOR_VERSION,)
+        )
+        image_done_db = cursor.fetchone()['done']
         cursor.close()
         db.close()
 
         audio_processing = _generating_audio_embeddings
         text_processing = _generating_text_embeddings
+        image_processing = _generating_image_embeddings
         # 处理中显示"本次任务"的进度；空闲时显示全库进度。
         # 不能把数据库已有数与本轮计数相加：数据库每批 commit 后已有数也在涨，会重复计数
         if audio_processing:
@@ -199,6 +213,12 @@ def embedding_status():
         else:
             audio_done_view = audio_done_db
             audio_total_view = total
+        if image_processing:
+            image_done_view = min(_image_done_count, _image_total)
+            image_total_view = _image_total
+        else:
+            image_done_view = image_done_db
+            image_total_view = total
         if text_processing:
             text_done_view = min(_text_done_count, _text_total)
             text_total_view = _text_total
@@ -206,18 +226,23 @@ def embedding_status():
             text_done_view = done
             text_total_view = total
         audio_available = False
+        image_available = False
         try:
-            from services.embedding import is_audio_available
+            from services.embedding import is_audio_available, is_image_available
             audio_available = is_audio_available()
+            image_available = is_image_available()
         except Exception:
             pass
 
         e5_download = {'status': 'completed', 'percent': 100}
         mert_download = {'status': 'completed', 'percent': 100}
+        model_download = {'status': 'completed', 'percent': 100}
         try:
             from services.embedding import get_download_progress, get_mert_download_progress
             e5_download = get_download_progress()
             mert_download = get_mert_download_progress()
+            # 三模态共用同一个 EmbeddingGemma 2 模型下载进度；旧字段保留别名兼容
+            model_download = e5_download
         except Exception:
             pass
 
@@ -230,14 +255,16 @@ def embedding_status():
         except Exception:
             pass
 
-        # 更新两类任务的剩余时间（由轮询驱动；阶段切换时自动重新采样）
+        # 更新各类任务的剩余时间（由轮询驱动；阶段切换时自动重新采样）
         _update_eta(
             'text', text_done_view, text_total_view, text_processing,
             'gpu' if _text_use_gpu else 'cpu',
         )
         _update_eta('audio', audio_done_view, audio_total_view, audio_processing, 'encoding')
+        _update_eta('image', image_done_view, image_total_view, image_processing, 'encoding')
         text_eta = _eta_state['text']['eta']
         audio_eta = _eta_state['audio']['eta']
+        image_eta = _eta_state['image']['eta']
 
         return jsonify({
             'total': total,
@@ -254,11 +281,17 @@ def embedding_status():
             'audio_total': audio_total_view,
             'audio_available': audio_available,
             'audio_processing': audio_processing,
+            'image_done': image_done_view,
+            'image_total': image_total_view,
+            'image_available': image_available,
+            'image_processing': image_processing,
             'text_processing': text_processing,
             'text_provider': 'GPU' if _text_use_gpu and text_processing else ('CPU' if text_processing else 'idle'),
             'text_eta_sec': None if text_eta is None else round(text_eta, 1),
             'audio_eta_sec': None if audio_eta is None else round(audio_eta, 1),
+            'image_eta_sec': None if image_eta is None else round(image_eta, 1),
             'generating': generating,
+            'model_download': model_download,
             'e5_download': e5_download,
             'mert_download': mert_download,
         })
@@ -268,9 +301,19 @@ def embedding_status():
 
 # ==================== Embedding 生成 ====================
 
-def _upsert_vector(cursor, song_id, source, blob, audio=False):
+def _upsert_vector(cursor, song_id, source, blob, audio=False, image=False):
     """写入（或更新）song_vectors 行。"""
-    if audio:
+    if image:
+        cursor.execute(
+            '''INSERT INTO song_vectors (song_id, source, image_vec, image_version, updated_at)
+               VALUES (?, ?, ?, ?, datetime('now','localtime'))
+               ON CONFLICT(song_id, source) DO UPDATE SET
+                 image_vec = excluded.image_vec,
+                 image_version = excluded.image_version,
+                 updated_at = datetime('now','localtime')''',
+            (song_id, source, blob, IMAGE_VECTOR_VERSION)
+        )
+    elif audio:
         cursor.execute(
             '''INSERT INTO song_vectors (song_id, source, audio_vec, audio_version, updated_at)
                VALUES (?, ?, ?, ?, datetime('now','localtime'))
@@ -292,15 +335,15 @@ def _upsert_vector(cursor, song_id, source, blob, audio=False):
         )
 
 
-def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True):
+def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True, image_pending=None):
     """
-    并行生成文本（CPU 起步，音频完成后切 GPU）与音频向量。
+    并行生成文本、音频与封面图像向量（EmbeddingGemma 2 统一模型）。
     全部完成后：失效向量缓存 → 异步刷新情绪分数 → 异步刷新用户画像。
-    include_audio=False 时只补文本向量（扫描后自动触发用，避免静默下载音频模型）。
+    include_audio=False 时只补文本向量（扫描后自动触发用，避免静默下载模型）。
     返回是否成功启动（已有任务在跑时返回 False）。
     """
-    global _generating_text_embeddings, _generating_audio_embeddings
-    global _text_use_gpu, _audio_total, _audio_done_count, _generation_running
+    global _generating_text_embeddings, _generating_audio_embeddings, _generating_image_embeddings
+    global _text_use_gpu, _audio_total, _audio_done_count, _image_total, _image_done_count, _generation_running
 
     with _generation_guard:
         if _generation_running:
@@ -309,12 +352,13 @@ def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True)
 
     from services.embedding import (
         set_generation_active, wait_for_e5_download, wait_for_mert_download,
-        encode_songs_batch, encode_audio_batch,
+        encode_songs_batch, encode_audio_batch, encode_image_batch,
         embedding_to_blob,
     )
 
     set_generation_active(True)
     _audio_embedding_done.clear()
+    image_pending = image_pending or []
 
     def _start_e5_download():
         from services.embedding import _get_model
@@ -324,19 +368,22 @@ def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True)
             pass
 
     def _start_mert_download():
-        from services.embedding import _get_audio_model
+        # 只确保模型文件下载完成，不预加载音频/视觉会话：
+        # 会话在各自阶段首次使用时懒加载，避免文本阶段就常驻三个会话抬高显存
+        from services.embedding import _ensure_downloaded
         try:
-            _get_audio_model()
+            _ensure_downloaded()
         except Exception:
             pass
 
-    # 没有音频待处理项时不下载 MERT，并立即允许文本走 GPU
+    # 没有音频待处理项时不下载音频/视觉编码器，并立即允许文本走 GPU
     has_audio = include_audio and bool(audio_pending)
+    has_image = include_audio and bool(image_pending)
     if not has_audio:
         _audio_embedding_done.set()
 
     threading.Thread(target=_start_e5_download, daemon=True).start()
-    if has_audio:
+    if has_audio or has_image:
         threading.Thread(target=_start_mert_download, daemon=True).start()
 
     def _text_worker():
@@ -439,17 +486,86 @@ def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True)
             _generating_audio_embeddings = False
             _audio_embedding_done.set()
 
+    def _image_worker():
+        global _generating_image_embeddings, _image_total, _image_done_count
+        wait_for_mert_download(timeout=600)
+        _image_total = len(image_pending)
+        _image_done_count = 0
+        _generating_image_embeddings = True
+        try:
+            with flask_app.app_context():
+                if not image_pending:
+                    return
+                db = get_db()
+                cursor = db.cursor()
+                checkpoint = 32
+                try:
+                    for start in range(0, len(image_pending), checkpoint):
+                        chunk = image_pending[start:start + checkpoint]
+                        source_map = {sid: src for sid, _cover, src in chunk}
+                        results = encode_image_batch(
+                            [(sid, cover) for sid, cover, _src in chunk],
+                            progress_callback=lambda cur, _tot, base=start: setattr(
+                                sys.modules[__name__], '_image_done_count',
+                                min(base + cur, _image_total)
+                            ),
+                        )
+                        for song_id, emb in results:
+                            if emb is None:
+                                continue
+                            _upsert_vector(
+                                cursor, song_id, source_map.get(song_id, 'local'),
+                                emb.astype('float32').tobytes(), image=True
+                            )
+                        db.commit()
+                        _image_done_count = min(start + len(chunk), _image_total)
+                except Exception:
+                    db.rollback()
+                    import traceback
+                    traceback.print_exc()
+                finally:
+                    cursor.close()
+                    db.close()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        finally:
+            _generating_image_embeddings = False
+
     def _finalize():
         global _generation_running
-        t1 = threading.Thread(target=_text_worker, daemon=True)
-        t1.start()
-        t2 = None
+        # 顺序执行：文本 → 封面 → 音频。
+        # 三路并行在 GPU 下会让显存峰值接近 6GB 上限，并导致音频编码被拖慢/回退 CPU；
+        # 顺序执行各阶段独占 GPU，整体耗时更短也更稳定。
+        try:
+            _text_worker()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        if has_image:
+            try:
+                _image_worker()
+            except Exception:
+                import traceback
+                traceback.print_exc()
+            # 封面阶段结束：释放视觉编码器，音频阶段不叠加视觉权重/工作区
+            try:
+                from services.embedding import release_encoder
+                release_encoder('vision')
+            except Exception:
+                pass
         if has_audio:
-            t2 = threading.Thread(target=_audio_worker, daemon=True)
-            t2.start()
-        t1.join()
-        if t2 is not None:
-            t2.join()
+            try:
+                _audio_worker()
+            except Exception:
+                import traceback
+                traceback.print_exc()
+            try:
+                from services.embedding import release_encoder
+                release_encoder('audio')
+            except Exception:
+                pass
+        _audio_embedding_done.set()
 
         # 向量已变更：先失效缓存，让情绪分数/画像读到新向量
         try:
@@ -459,7 +575,7 @@ def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True)
             pass
 
         # 情绪分数必须在模型释放前计算：它需要 encode_text，
-        # 若放在卸载之后会重新加载 E5 并长期常驻。算完再统一释放。
+        # 若放在卸载之后会重新加载 AI 模型并长期常驻。算完再统一释放。
         try:
             with flask_app.app_context():
                 from services.recommender import compute_all_mood_scores
@@ -479,7 +595,7 @@ def _run_generation(flask_app, pending_songs, audio_pending, include_audio=True)
                 pass
 
         # 先结束生成态（前端横幅即刻解锁），模型释放放后台线程：
-        # 卸载 ONNX/DirectML 会话偶发原生崩溃（0xC0000005），不能卡住收尾流程；
+        # 卸载 ONNX/CUDA 会话偶发原生崩溃（0xC0000005），不能卡住收尾流程；
         # 即使 Flask 被带崩，Electron 会自动重启，向量已在库中，用户无感
         set_generation_active(False)
         with _generation_guard:
@@ -510,28 +626,33 @@ def generate_embeddings():
     from services.embedding import is_available
     if not is_available():
         return jsonify({
-            'error': 'fastembed 未安装。请在终端运行: pip install fastembed'
+            'error': 'AI 依赖未安装。请在终端运行: pip install onnxruntime-gpu tokenizers pillow'
         }), 503
 
     try:
         db = get_db()
         pending_songs = _pending_songs(db, audio=False)
         audio_pending = _pending_audio(db)
+        image_pending = _pending_images(db)
         db.close()
 
-        if not pending_songs and not audio_pending:
+        if not pending_songs and not audio_pending and not image_pending:
             return jsonify({'success': True, 'message': '所有歌曲的向量已生成'})
 
         if _generation_running:
             return jsonify({'success': False, 'message': '向量生成任务进行中，请稍候'}), 409
 
         flask_app = current_app._get_current_object()
-        if not _run_generation(flask_app, pending_songs, audio_pending):
+        if not _run_generation(flask_app, pending_songs, audio_pending,
+                               image_pending=image_pending):
             return jsonify({'success': False, 'message': '向量生成任务进行中，请稍候'}), 409
 
         return jsonify({
             'success': True,
-            'message': f'开始生成 {len(pending_songs)} 首歌曲的文本向量、{len(audio_pending)} 首音频向量...'
+            'message': (
+                f'开始生成 {len(pending_songs)} 首歌曲的文本向量、'
+                f'{len(audio_pending)} 首音频向量、{len(image_pending)} 首封面向量...'
+            )
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -549,7 +670,8 @@ def _pending_audio(db):
            )''',
         (AUDIO_VECTOR_VERSION,)
     )
-    rows = [(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()]
+    rows = [(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()
+            if r['file_path'] and os.path.isfile(r['file_path'])]
     cursor.execute(
         '''SELECT s.id, s.file_path, 'cloud' AS source FROM cloud_songs s
            WHERE NOT EXISTS (
@@ -559,7 +681,43 @@ def _pending_audio(db):
            )''',
         (AUDIO_VECTOR_VERSION,)
     )
-    rows.extend([(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()])
+    rows.extend([(r['id'], r['file_path'], r['source']) for r in cursor.fetchall()
+                 if r['file_path'] and os.path.isfile(r['file_path'])])
+    cursor.close()
+    return rows
+
+
+def _pending_images(db):
+    """查询尚未生成（当前版本）封面图像向量的歌曲，返回 [(id, cover_url, source)]。"""
+    cursor = db.cursor()
+    cursor.execute(
+        '''SELECT s.id, s.cover_url, 'local' AS source FROM songs s
+           WHERE s.cover_url IS NOT NULL AND s.cover_url != ''
+             AND NOT EXISTS (
+               SELECT 1 FROM song_vectors v
+               WHERE v.song_id = s.id AND v.source = 'local'
+                 AND v.image_vec IS NOT NULL AND v.image_version = ?
+           )''',
+        (IMAGE_VECTOR_VERSION,)
+    )
+    def _cover_exists(cover):
+        # 仅本地存在的封面文件可编码（http 链接或无文件跳过，避免每次生成重试失败项）
+        return bool(cover) and not cover.startswith('http') and os.path.isfile(cover)
+
+    rows = [(r['id'], r['cover_url'], r['source']) for r in cursor.fetchall()
+            if _cover_exists(r['cover_url'])]
+    cursor.execute(
+        '''SELECT s.id, s.cover_url, 'cloud' AS source FROM cloud_songs s
+           WHERE s.cover_url IS NOT NULL AND s.cover_url != ''
+             AND NOT EXISTS (
+               SELECT 1 FROM song_vectors v
+               WHERE v.song_id = s.id AND v.source = 'cloud'
+                 AND v.image_vec IS NOT NULL AND v.image_version = ?
+           )''',
+        (IMAGE_VECTOR_VERSION,)
+    )
+    rows.extend([(r['id'], r['cover_url'], r['source']) for r in cursor.fetchall()
+                 if _cover_exists(r['cover_url'])])
     cursor.close()
     return rows
 
@@ -567,8 +725,8 @@ def _pending_audio(db):
 def auto_generate_embeddings(flask_app):
     """扫描队列清空后：若开启「自动生成向量」，为新增/变更曲目补齐向量。
 
-    - 仅在 fastembed 可用且文本模型已缓存时触发（避免静默下载 2.2GB 模型）
-    - 音频模型已就绪时一并补齐音频向量，否则只做文本向量
+    - 仅在依赖可用且 EmbeddingGemma 2 模型已缓存时触发（避免静默下载 759MB 模型）
+    - 模型已就绪时一并补齐音频与封面向量，否则只做文本向量
     - 与手动生成共用互斥标志，已有任务在跑时直接跳过
     """
     try:
@@ -593,11 +751,13 @@ def auto_generate_embeddings(flask_app):
             pending_songs = _pending_songs(db, audio=False)
             include_audio = is_mert_downloaded()
             audio_pending = _pending_audio(db) if include_audio else []
+            image_pending = _pending_images(db) if include_audio else []
             cursor.close()
             db.close()
-        if not pending_songs and not audio_pending:
+        if not pending_songs and not audio_pending and not image_pending:
             return
-        _run_generation(flask_app, pending_songs, audio_pending, include_audio=include_audio)
+        _run_generation(flask_app, pending_songs, audio_pending,
+                        include_audio=include_audio, image_pending=image_pending)
     except Exception:
         pass
 
@@ -669,7 +829,7 @@ def get_recommendations():
         from services.embedding import is_available
         if not is_available():
             return jsonify({
-                'error': 'fastembed 未安装。请在终端运行: pip install fastembed'
+                'error': 'AI 依赖未安装。请在终端运行: pip install onnxruntime-gpu tokenizers pillow'
             }), 503
 
         limit = request.args.get('limit', 20, type=int)
@@ -850,7 +1010,7 @@ def refresh_mood_scores():
     from services.embedding import is_available
     if not is_available():
         return jsonify({
-            'error': 'fastembed 未安装。请在终端运行: pip install fastembed'
+            'error': 'AI 依赖未安装。请在终端运行: pip install onnxruntime-gpu tokenizers pillow'
         }), 503
 
     try:
