@@ -11,7 +11,7 @@
   </Teleport>
 
   <transition name="panel-slide" @after-leave="$emit('afterLeave')">
-    <div v-if="visible" class="np-overlay" @click.self="$emit('close')">
+    <div v-if="visible" class="np-overlay" :style="{ '--np-inset-left': insetLeft }" @click.self="$emit('close')">
       <!-- 模糊背景：切歌时交叉淡入淡出 -->
       <div class="np-bg">
         <Transition name="bg-fade">
@@ -166,7 +166,9 @@ import { useLyricViewport } from '@/composables/useLyricViewport'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
-  immersive: { type: Boolean, default: false }
+  immersive: { type: Boolean, default: false },
+  // 横向展开的起始左侧内缩（= 底栏左缘，即侧边栏宽度）；展开到整窗时收到 0
+  insetLeft: { type: String, default: '0px' }
 })
 const emit = defineEmits(['close', 'afterLeave', 'flyComplete'])
 
@@ -1623,6 +1625,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   color: #fff;
   overflow: hidden;
+  clip-path: inset(0 0 0 0);
 }
 
 /* 模糊背景 */
@@ -2092,23 +2095,26 @@ onBeforeUnmount(() => {
   transition: opacity 1s var(--ease-standard), filter 1s var(--ease-standard), transform 1s var(--ease-standard);
 }
 
-/* ===== 面板开闭过渡动画：从底部连贯上滑 ===== */
+/* ===== 面板开闭过渡动画：从底部连贯上滑 + 从底栏宽度横向展开至整窗 ===== */
 .panel-slide-enter-active {
-  transition: transform var(--dur-slower) var(--ease-standard);
-  will-change: transform;
+  /* 横向 0.5s 与底栏 margin-left 伸展同曲线同长度，保证两者左缘全程对齐 */
+  transition: transform var(--dur-slower) var(--ease-standard), clip-path var(--dur-page) var(--ease-standard);
+  will-change: transform, clip-path;
 }
 
 .panel-slide-enter-from {
   transform: translateY(100%);
+  clip-path: inset(0 0 0 var(--np-inset-left, 0px));
 }
 
 .panel-slide-leave-active {
-  transition: transform var(--dur-slower) var(--ease-standard);
-  will-change: transform;
+  transition: transform var(--dur-slower) var(--ease-standard), clip-path var(--dur-page) var(--ease-standard);
+  will-change: transform, clip-path;
 }
 
 .panel-slide-leave-to {
   transform: translateY(calc(100% - 72px));
+  clip-path: inset(0 0 0 var(--np-inset-left, 0px));
 }
 
 /* 关闭按钮显隐动画 — 与面板滑入/滑出同步 */

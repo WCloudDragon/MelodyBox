@@ -37,7 +37,7 @@
         </router-view>
       </main>
     </div>
-    <PlayerBar ref="playerBarRef" :style="{ zIndex: 1001, marginLeft: sidebarMarginLeft }" :panel-open="panelOpen" :panel-fading="panelFading" :text-shifted="textShifted" :immersive="immersive" />
+    <PlayerBar ref="playerBarRef" :style="{ zIndex: 1001, marginLeft: playerBarMarginLeft }" :panel-open="panelOpen" :panel-fading="panelFading" :text-shifted="textShifted" :immersive="immersive" />
 
     <ProgressPanel :queue-open="queueOpen" />
 
@@ -45,6 +45,7 @@
     <NowPlayingPanel
       :visible="panelVisible"
       :immersive="immersive"
+      :inset-left="sidebarMarginLeft"
       @close="handleClose"
       @fly-complete="panelOpen = false"
     />
@@ -115,6 +116,8 @@ const playerBarRef = ref(null)
 const queueOpen = computed(() => playerBarRef.value?.showQueue ?? false)
 const sidebarMode = ref('expanded')
 const sidebarMarginLeft = computed(() => (sidebarMode.value === 'hidden' ? '0px' : '240px'))
+// 全屏歌词展开时底栏横向拉满整窗（与面板横向展开同步），收起时回到主内容区（随侧边栏状态）
+const playerBarMarginLeft = computed(() => (panelVisible.value ? '0px' : sidebarMarginLeft.value))
 function toggleSidebar() {
   sidebarMode.value = sidebarMode.value === 'hidden' ? 'expanded' : 'hidden'
 }
@@ -421,10 +424,22 @@ onMounted(() => {
   // 监听系统色彩方案变化
   systemColorSchemeQuery?.addEventListener('change', applyTheme)
 
-  // 窗口大小改变时更新封面起始位置，确保飞行动画在 resize 后不偏移
+  // 窗口大小改变时更新封面起始位置，确保飞行动画在 resize 后不偏移。
+  // 面板打开时底栏拉伸到全宽（marginLeft 0），关闭后底栏要回到 sidebarMarginLeft，
+  // 因此按底栏当前左缘与归位后的差值补偿，得到折叠态封面位置
   window.addEventListener('resize', () => {
-    if (panelOpen.value && playerBarRef.value?.coverEl) {
-      coverOriginRect.value = playerBarRef.value.coverEl.getBoundingClientRect()
+    const coverEl = playerBarRef.value?.coverEl
+    if (panelOpen.value && coverEl) {
+      const rect = coverEl.getBoundingClientRect()
+      const barEl = coverEl.closest('.player-bar')
+      const barLeft = barEl ? barEl.getBoundingClientRect().left : 0
+      const dx = parseFloat(sidebarMarginLeft.value) - barLeft
+      coverOriginRect.value = {
+        left: rect.left + dx,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
+      }
     }
   })
 
