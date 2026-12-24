@@ -61,6 +61,7 @@ const emit = defineEmits(['update:modelValue'])
   flex-shrink: 0;
   margin-top: 1px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1.5px solid var(--border-color);
   background: transparent;
   display: flex;

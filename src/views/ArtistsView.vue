@@ -257,6 +257,7 @@ function playArtist(artist) {
   width: min(140px, 100%);
   height: auto;
   border-radius: 50%;
+  corner-shape: round;
   overflow: hidden;
   margin: 0 auto;
   aspect-ratio: 1;
@@ -271,6 +272,7 @@ function playArtist(artist) {
   width: 100%;
   height: 100%;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--bg-tertiary);
   display: flex;
   align-items: center;
@@ -281,6 +283,7 @@ function playArtist(artist) {
   position: absolute;
   inset: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;

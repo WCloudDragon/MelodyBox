@@ -1104,6 +1104,7 @@ onActivated(async () => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1px solid var(--border-color);
   background: var(--bg-secondary);
   color: var(--text-primary);

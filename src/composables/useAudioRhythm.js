@@ -98,14 +98,20 @@ export function useAudioRhythm({ analyserNode, settings, visible }) {
       _rhythmRaf = requestAnimationFrame(step)
     }
 
-    // 延迟一帧缓存 DOM（Vue v-if 异步渲染，首帧可能不在 DOM）
-    _rhythmRaf = requestAnimationFrame(() => {
+    // 延迟一帧缓存 DOM（Vue v-if 异步渲染，首帧可能不在 DOM）；最多重试约 3 秒
+    let initRetries = 0
+    const initFlowEl = () => {
       _flowEl = document.querySelector('.np-overlay .np-bg__flow')
-      if (!_flowEl) return
+      if (!_flowEl) {
+        if (++initRetries > 180) { _rhythmRaf = null; return }
+        _rhythmRaf = requestAnimationFrame(initFlowEl)
+        return
+      }
       // 调试模式：自动打开律动日志窗口
       if (settings.debugMode) window.electronAPI?.rhythmOpen()
       _rhythmRaf = requestAnimationFrame(step)
-    })
+    }
+    _rhythmRaf = requestAnimationFrame(initFlowEl)
   }
 
   function stop() {

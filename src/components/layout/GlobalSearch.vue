@@ -468,6 +468,7 @@ onUnmounted(() => {
   height: 16px;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -484,6 +485,7 @@ onUnmounted(() => {
   padding: 0;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -690,6 +692,7 @@ onUnmounted(() => {
   justify-content: center;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: rgba(232, 17, 35, 0.75);
   color: #fff;
   cursor: pointer;

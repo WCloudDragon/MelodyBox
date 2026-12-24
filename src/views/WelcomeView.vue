@@ -322,6 +322,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   height: 5px;
   margin-right: 10px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--accent-color);
   vertical-align: middle;
 }
@@ -484,6 +485,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   width: 30px;
   height: 30px;
   border-radius: 50%;
+  corner-shape: round;
   border: none;
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-standard);
@@ -547,11 +549,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 0;
   border: none;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--border-color);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-standard), width var(--dur-fast) var(--ease-standard);
 }
-.dot.active { width: 18px; border-radius: var(--radius-xs); background: var(--accent-color); }
+.dot.active { width: 18px; border-radius: var(--radius-xs); corner-shape: squircle; background: var(--accent-color); }
 
 /* ---- 步骤切换（方向感知）：前进从右滑入、后退从左滑入 ---- */
 .step-forward-enter-active,

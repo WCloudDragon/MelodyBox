@@ -149,6 +149,14 @@
                     <span>动态流光背景</span>
                     <el-switch v-model="settingsStore.enableDynamicBg" size="small" @change="saveNow" />
                   </label>
+                  <div v-if="settingsStore.enableDynamicBg" class="more-item">
+                    <div class="more-item__head"><span>流光样式</span></div>
+                    <div class="more-chips">
+                      <button v-ripple v-for="s in dynamicBgStyleOptions" :key="s.value" class="more-chip"
+                              :class="{ active: settingsStore.dynamicBgStyle === s.value }"
+                              @click="settingsStore.dynamicBgStyle = s.value">{{ s.label }}</button>
+                    </div>
+                  </div>
                   <label class="more-switch">
                     <span>音频律动</span>
                     <el-switch v-model="settingsStore.enableAudioRhythm" size="small" @change="saveNow" />
@@ -300,6 +308,10 @@ const qualityOptions = [
   { value: 'high', label: '高' },
   { value: 'medium', label: '中' },
   { value: 'low', label: '低' }
+]
+const dynamicBgStyleOptions = [
+  { value: 'blobs', label: '经典光球' },
+  { value: 'aurora', label: '双色晕' }
 ]
 
 function saveNow() {
@@ -696,7 +708,7 @@ function onVolumeWheel(e) {
 .controls { display: flex; align-items: center; gap: 10px; }
 .ctrl-btn {
   background: none; border: none; color: var(--text-secondary);
-  cursor: pointer; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  cursor: pointer; width: 36px; height: 36px; padding: 0; border-radius: 50%; corner-shape: round;
   display: flex; align-items: center; justify-content: center;
   transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard); position: relative;
 }
@@ -711,7 +723,7 @@ function onVolumeWheel(e) {
 .queue-count {
   position: absolute; top: -2px; right: -2px;
   font-size: var(--fs-2xs); background: var(--accent-color); color: #fff;
-  border-radius: 50%; width: 16px; height: 16px;
+  border-radius: 50%; corner-shape: round; width: 16px; height: 16px;
   display: flex; align-items: center; justify-content: center;
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
@@ -936,6 +948,7 @@ function onVolumeWheel(e) {
   background: var(--accent-color);
   border: 2px solid #fff;
   border-radius: 50%;
+  corner-shape: round;
   transition: bottom 0.08s;
 }
 .volume-pop__slider.dragging .volume-pop__thumb { transition: none; }

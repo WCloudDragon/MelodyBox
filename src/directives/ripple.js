@@ -20,6 +20,7 @@ function createRipple(e, el, opts = {}) {
     width: ${size}px;
     height: ${size}px;
     border-radius: 50%;
+    corner-shape: round;
     background: ${color};
     pointer-events: none;
     transform: scale(0);

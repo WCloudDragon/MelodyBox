@@ -12,19 +12,27 @@
 
   <transition name="panel-slide" @after-leave="$emit('afterLeave')">
     <div v-if="visible" class="np-overlay" :style="{ '--np-inset-left': insetLeft }" @click.self="$emit('close')">
-      <!-- 模糊背景：切歌时交叉淡入淡出 -->
-      <div class="np-bg">
+      <!-- 背景：经典样式 = 模糊封面 + 流光；双色晕样式 = 取色色彩场直接铺满背景（无模糊封面） -->
+      <div class="np-bg" :class="{ 'np-bg--aurora': isAuroraBg }" :style="isAuroraBg ? auroraVars : null">
         <Transition name="bg-fade">
-          <img v-if="bgBlurCover" :key="currentTrack?.path" :src="bgBlurCover" class="np-bg__img" :style="{ filter: `blur(60px) brightness(${bgBrightness})` }" decoding="async" />
+          <img v-if="bgBlurCover && !isAuroraBg" :key="currentTrack?.path" :src="bgBlurCover" class="np-bg__img" :style="{ filter: `blur(60px) brightness(${bgBrightness})` }" decoding="async" />
         </Transition>
-        <!-- 动态流光：6 张径向渐变 PNG 光球 -->
-        <div v-if="settings.enableDynamicBg && flowBlobs" class="np-bg__flow">
-          <img :src="flowBlobs[0]" class="np-bg__blob np-bg__blob--1" decoding="async" />
-          <img :src="flowBlobs[1]" class="np-bg__blob np-bg__blob--2" decoding="async" />
-          <img :src="flowBlobs[2]" class="np-bg__blob np-bg__blob--3" decoding="async" />
-          <img :src="flowBlobs[3]" class="np-bg__blob np-bg__blob--4" decoding="async" />
-          <img :src="flowBlobs[4]" class="np-bg__blob np-bg__blob--5" decoding="async" />
-          <img :src="flowBlobs[5]" class="np-bg__blob np-bg__blob--6" decoding="async" />
+        <!-- 动态流光：经典 6 光球 / 双色晕（整屏色彩场，仅 transform 动画） -->
+        <div
+          v-if="settings.enableDynamicBg && currentTrack?.cover"
+          class="np-bg__flow"
+          :class="{ 'np-bg__flow--aurora': settings.dynamicBgStyle === 'aurora' }"
+        >
+          <template v-if="settings.dynamicBgStyle === 'blobs'">
+            <template v-if="flowBlobs">
+              <img v-for="(src, i) in flowBlobs" :key="i" :src="src" class="np-bg__blob" :class="'np-bg__blob--' + (i + 1)" decoding="async" />
+            </template>
+          </template>
+          <template v-else>
+            <div class="np-bg__halo np-bg__halo--hl"></div>
+            <div class="np-bg__halo np-bg__halo--mid"></div>
+            <div class="np-bg__halo np-bg__halo--shadow"></div>
+          </template>
         </div>
       </div>
 
@@ -353,6 +361,18 @@ function generateFlowBlobs(colors) {
   ]
 }
 
+// 双色晕样式：直接把取色结果绑定为 CSS 变量（无 PNG 编码）
+const auroraVars = computed(() => ({
+  '--flow-hl': flowColors.value?.highlight || 'var(--accent-color)',
+  '--flow-mid': flowColors.value?.mid || 'var(--accent-color)',
+  '--flow-shadow': flowColors.value?.shadow || '#141414'
+}))
+
+// 双色晕启用时不再渲染模糊封面，直接以取色色彩场作为背景
+const isAuroraBg = computed(() =>
+  settings.enableDynamicBg && settings.dynamicBgStyle === 'aurora' && !!currentTrack.value?.cover
+)
+
 // HTTP cover URL → thumb:// URL，绕过 Flask 直读本地缩略图，零 HTTP 开销
 function toThumbUrl(coverUrl, size = 332) {
   if (!coverUrl) return null
@@ -427,7 +447,8 @@ watch(() => currentTrack.value?.cover, async (cover) => {
   const colors = await extractCoverColors(toThumbUrl(cover))
   if (currentTrack.value?.cover !== cover) return // 避免竞态：封面已切换
   flowColors.value = colors
-  generateFlowBlobs(colors)
+  // 仅经典样式需要预渲染 PNG；双色晕直接用 flowColors
+  if (settings.dynamicBgStyle === 'blobs') generateFlowBlobs(colors)
 })
 
 // 开关变化时，若关则清除；若开且当前有封面则立即提取
@@ -438,7 +459,16 @@ watch(() => settings.enableDynamicBg, async (on) => {
     const colors = await extractCoverColors(toThumbUrl(cover))
     if (currentTrack.value?.cover !== cover) return
     flowColors.value = colors
-    generateFlowBlobs(colors)
+    if (settings.dynamicBgStyle === 'blobs') generateFlowBlobs(colors)
+  }
+})
+
+// 样式切换：切回经典样式时按已有取色补生成 PNG；切到双色晕时释放 PNG
+watch(() => settings.dynamicBgStyle, (style) => {
+  if (style === 'blobs') {
+    if (settings.enableDynamicBg && flowColors.value) generateFlowBlobs(flowColors.value)
+  } else {
+    flowBlobs.value = null
   }
 })
 
@@ -1655,6 +1685,81 @@ onBeforeUnmount(() => {
   pointer-events: none;
   opacity: 0.5;
 }
+
+/* 动态流光 · 双色晕（整屏色彩场）：取色直接作为背景，无模糊封面 */
+.np-bg--aurora {
+  background-color: #080808;
+  background-image: linear-gradient(145deg,
+    color-mix(in srgb, var(--flow-shadow) 72%, #080808) 0%,
+    color-mix(in srgb, var(--flow-mid) 46%, #080808) 48%,
+    color-mix(in srgb, var(--flow-shadow) 66%, #080808) 100%);
+  transition: --flow-hl 0.6s var(--ease-standard), --flow-mid 0.6s var(--ease-standard), --flow-shadow 0.6s var(--ease-standard);
+}
+.np-bg__flow--aurora {
+  mix-blend-mode: normal;
+  opacity: 1;
+}
+.np-bg__halo {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  will-change: transform;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+.np-bg__halo--hl {
+  width: 118%;
+  height: 118%;
+  left: 26%;
+  top: 30%;
+  opacity: var(--flow-opacity-hl, 0.85);
+  background: radial-gradient(56% 44% at 50% 50%,
+    color-mix(in srgb, var(--flow-hl) 72%, transparent) 0%,
+    color-mix(in srgb, var(--flow-hl) 46%, transparent) 30%,
+    color-mix(in srgb, var(--flow-hl) 18%, transparent) 58%,
+    transparent 82%);
+  animation: halo-float-a 42s ease-in-out infinite;
+}
+.np-bg__halo--mid {
+  width: 112%;
+  height: 112%;
+  left: 76%;
+  top: 68%;
+  opacity: var(--flow-opacity-mid, 0.75);
+  background: radial-gradient(44% 56% at 50% 50%,
+    color-mix(in srgb, var(--flow-mid) 62%, transparent) 0%,
+    color-mix(in srgb, var(--flow-mid) 38%, transparent) 30%,
+    color-mix(in srgb, var(--flow-mid) 12%, transparent) 58%,
+    transparent 80%);
+  animation: halo-float-b 54s ease-in-out infinite;
+}
+.np-bg__halo--shadow {
+  width: 106%;
+  height: 106%;
+  left: 18%;
+  top: 86%;
+  opacity: 0.55;
+  background: radial-gradient(52% 46% at 50% 50%,
+    color-mix(in srgb, var(--flow-shadow) 66%, transparent) 0%,
+    color-mix(in srgb, var(--flow-shadow) 40%, transparent) 32%,
+    color-mix(in srgb, var(--flow-shadow) 14%, transparent) 60%,
+    transparent 80%);
+  animation: halo-float-c 62s ease-in-out infinite;
+}
+@keyframes halo-float-a {
+  0%, 100% { transform: translate(-50%, -50%) translate3d(-2%, -1%, 0) scale(calc(var(--flow-scale, 1) * 0.97)) rotate(-3deg); }
+  33%      { transform: translate(-50%, -50%) translate3d(3%, 2%, 0) scale(calc(var(--flow-scale, 1) * 1.05)) rotate(3deg); }
+  66%      { transform: translate(-50%, -50%) translate3d(1%, 4%, 0) scale(calc(var(--flow-scale, 1) * 1.01)) rotate(-1deg); }
+}
+@keyframes halo-float-b {
+  0%, 100% { transform: translate(-50%, -50%) translate3d(2%, 1%, 0) scale(calc(var(--flow-scale, 1) * 1.02)) rotate(3deg); }
+  33%      { transform: translate(-50%, -50%) translate3d(-3%, -2%, 0) scale(calc(var(--flow-scale, 1) * 0.96)) rotate(-3deg); }
+  66%      { transform: translate(-50%, -50%) translate3d(-1%, 3%, 0) scale(calc(var(--flow-scale, 1) * 1.06)) rotate(2deg); }
+}
+@keyframes halo-float-c {
+  0%, 100% { transform: translate(-50%, -50%) translate3d(-1%, 1%, 0) scale(calc(var(--flow-scale, 1) * 1.00)) rotate(2deg); }
+  33%      { transform: translate(-50%, -50%) translate3d(3%, -2%, 0) scale(calc(var(--flow-scale, 1) * 1.06)) rotate(-2deg); }
+  66%      { transform: translate(-50%, -50%) translate3d(-2%, -3%, 0) scale(calc(var(--flow-scale, 1) * 0.97)) rotate(1deg); }
+}
 .np-bg__blob {
   position: absolute;
   /* 让 left/top 锚定光球几何中心（PNG 渐变亮点在正中），避免整体右下偏移 */
@@ -2056,6 +2161,7 @@ onBeforeUnmount(() => {
   height: 7px;
   position: relative;
   border-radius: 50%;
+  corner-shape: round;
   /* 入场：三个点逐个弹出放大（backwards 保证延迟期内不可见，结束后交给倒计时缩放） */
   animation: upcoming-dot-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.0) backwards;
 }
@@ -2068,6 +2174,7 @@ onBeforeUnmount(() => {
   /* 垂直居中：原点位于自身中心（left center），放大时只向右生长 */
   margin-top: calc(var(--dot-max-px) / -2);
   border-radius: 50%;
+  corner-shape: round;
   background: rgba(255,255,255,0.65);
   /* --dot-scale 已归一化为 1/2.3 → 1：全分辨率渲染后向下缩放，任意尺寸都清晰；
      rAF 按帧更新，无 transition，避免 250ms 节拍追赶造成顿挫 */

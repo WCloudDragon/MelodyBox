@@ -167,6 +167,7 @@ function onClose() { window.electronAPI?.close() }
   width: 30px;
   height: 30px;
   border-radius: 50%;
+  corner-shape: round;
   -webkit-app-region: no-drag;
   transform: translateX(var(--sb-x));
   transition: transform var(--dur-page) var(--ease-standard), background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);

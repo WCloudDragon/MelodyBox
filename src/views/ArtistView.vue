@@ -286,7 +286,7 @@ function batchAddQueueNext(tracks) {
   margin-bottom: 32px;
 }
 .artist-avatar {
-  width: 200px; height: 200px; border-radius: 50%;
+  width: 200px; height: 200px; border-radius: 50%; corner-shape: round;
   overflow: hidden; flex-shrink: 0;
   box-shadow: 0 8px 32px rgba(0,0,0,0.3);
 }

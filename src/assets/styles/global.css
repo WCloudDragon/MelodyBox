@@ -7,6 +7,16 @@
   font-display: swap;
 }
 
+/* 动态流光双色晕：注册颜色变量，支持切歌时颜色平滑过渡 */
+@property --flow-hl { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --flow-mid { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --flow-shadow { syntax: '<color>'; inherits: true; initial-value: transparent; }
+
+/* ==================== 完美圆角（连续曲率超椭圆） ====================
+   Chromium 139+ 原生 corner-shape：圆角统一渲染为 squircle（连续曲率超椭圆），
+   真圆形（border-radius: 50%/100%）在各自组件内或下方覆盖回 round */
+*, *::before, *::after { corner-shape: squircle; }
+
 /* ==================== 全局右键菜单 ==================== */
 .ctx-menu {
   position: fixed; z-index: 9999;
@@ -178,12 +188,12 @@
   --accent-bg: color-mix(in srgb, var(--accent-color) 12%, transparent);
   --accent-border: color-mix(in srgb, var(--accent-color) 30%, transparent);
   --border-hover: rgba(255, 255, 255, 0.15);
-  /* 圆角规范：xs 标签 / sm 列表行与小控件 / md 按钮与输入框 / lg 大封面 / card 卡片容器 / full 胶囊 */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-card: 14px;
+  /* 圆角规范（临时翻倍预览）：xs 标签 / sm 列表行与小控件 / md 按钮与输入框 / lg 大封面 / card 卡片容器 / full 胶囊 */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-card: 28px;
   --radius-full: 9999px;
   /* 字体规范（全偶数档位）：2xs 微标签 / xs 辅助与计数 / sm 控件与正文 / md 行标题 / lg 分区 / xl 强调 / title 页标题 */
   --fs-2xs: 10px;
@@ -302,6 +312,10 @@ button, input, textarea, select, optgroup, option {
   --el-color-primary-light-8: color-mix(in srgb, var(--accent-color) 20%, #fff);
   --el-color-primary-light-9: color-mix(in srgb, var(--accent-color) 10%, #fff);
   --el-color-primary-dark-2: color-mix(in srgb, var(--accent-color) 80%, #000);
+  /* EP 默认圆角同步翻倍（原 base 4px / small 2px / round 20px） */
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: 40px;
 }
 
 /* 按钮 - 默认 */
@@ -442,6 +456,17 @@ button:focus-visible,
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
+
+/* 真圆控件保持正圆（否则 50%/100% 半径会被渲染为超椭圆） */
+.el-slider__button,
+.el-switch__action,
+.el-button.is-circle,
+.el-avatar--circle { corner-shape: round; }
+
+/* 开关轨道与滑块拖拽条回归普通圆弧：半高/9999px 圆角在 squircle 下两端会被削平 */
+.el-switch__core,
+.el-slider__runway,
+.el-slider__bar { corner-shape: round; }
 
 /* 进度条（性能基准测试等）：轨道与填充跟随主题色/深浅色 */
 .el-progress-bar__outer { background-color: var(--hover-bg-strong) !important; border-radius: var(--radius-full) !important; }

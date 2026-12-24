@@ -85,6 +85,8 @@ export const useSettingsStore = defineStore('settings', () => {
   // 动态流光背景（封面主色驱动的渐变流动效果）
   const enableDynamicBg = ref(true)
   const enableAudioRhythm = ref(true)
+  // 动态流光样式（'blobs' 经典 6 光球 | 'aurora' 双色晕）；前端本地持久化
+  const dynamicBgStyle = ref(localStorage.getItem('melodybox_dynamic_bg_style') === 'aurora' ? 'aurora' : 'blobs')
 
   // 天气 API 配置（Ed25519 JWT）
   const weatherPrivateKey = ref('')
@@ -314,6 +316,10 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(lyricKaraokeMode, (v) => {
     try { localStorage.setItem('melodybox_lyric_karaoke_mode', v) } catch {}
   })
+  // 动态流光样式本地持久化（前端 only）
+  watch(dynamicBgStyle, (v) => {
+    try { localStorage.setItem('melodybox_dynamic_bg_style', v) } catch {}
+  })
   // 自定义主题色本地持久化（前端 only）
   watch(customAccentColor, (v) => {
     try { localStorage.setItem(CUSTOM_ACCENT_KEY, v) } catch {}
@@ -362,6 +368,7 @@ export const useSettingsStore = defineStore('settings', () => {
     lyricsSourceOrder, enableOnlineLyrics,
     enableDynamicBg,
     enableAudioRhythm,
+    dynamicBgStyle,
     qualityPreset,
     weatherPrivateKey,
     weatherCredentialId,

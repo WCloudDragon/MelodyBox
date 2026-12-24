@@ -47,7 +47,7 @@ export const usePerformanceStore = defineStore('performance', () => {
       for (let i = 0; i < 3; i++) {
         const g = document.createElement('div')
         g.style.cssText = [
-          'position:absolute;border-radius:50%;',
+          'position:absolute;border-radius:50%;corner-shape:round;',
           `width:${110 + i * 25}%;height:${110 + i * 25}%;`,
           `top:-5%;left:${i * 8}%;`,
           `background:radial-gradient(circle at 50% 50%, ${colors[i]} 0%, transparent 70%);`,

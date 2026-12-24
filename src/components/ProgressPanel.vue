@@ -167,6 +167,7 @@ function itemClass(item) {
   border: 2px solid var(--hover-bg-strong);
   border-top-color: var(--accent-color);
   border-radius: 50%;
+  corner-shape: round;
   animation: rotating 1s linear infinite;
 }
 

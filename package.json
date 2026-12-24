@@ -81,8 +81,8 @@
     "@electron/asar": "^3.4.1",
     "@vitejs/plugin-vue": "^5.0.0",
     "concurrently": "^8.0.0",
-    "electron": "^28.0.0",
-    "electron-builder": "^24.0.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "vite": "^5.0.0",
     "wait-on": "^7.0.0"
   }

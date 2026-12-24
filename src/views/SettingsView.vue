@@ -232,6 +232,18 @@
             <span class="setting-title">动态流光背景</span>
             <el-switch v-model="settingsStore.enableDynamicBg" />
           </div>
+          <button
+            v-if="settingsStore.enableDynamicBg"
+            class="setting-row setting-row--click"
+            v-ripple
+            @click="openPick($event, DYNAMIC_BG_STYLE_OPTIONS, setDynamicBgStyle, settingsStore.dynamicBgStyle)"
+          >
+            <span class="setting-title">流光样式</span>
+            <span class="setting-value setting-value--pick">
+              {{ labelOf(DYNAMIC_BG_STYLE_OPTIONS, settingsStore.dynamicBgStyle) }}
+              <svg class="setting-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
           <div class="setting-row setting-row--click" v-ripple @click="toggleSwitch('enableAudioRhythm')">
             <span class="setting-title">音频律动</span>
             <el-switch v-model="settingsStore.enableAudioRhythm" />
@@ -733,6 +745,10 @@ const RHYTHM_FPS_OPTIONS = [
   { label: '30 fps', value: 30 },
   { label: '60 fps', value: 60 }
 ]
+const DYNAMIC_BG_STYLE_OPTIONS = [
+  { label: '经典光球', value: 'blobs' },
+  { label: '双色晕', value: 'aurora' }
+]
 const QUALITY_OPTIONS = [
   { label: '自动', value: 'auto' },
   { label: '低', value: 'low' },
@@ -784,6 +800,9 @@ function setTheme(v) {
 }
 function setKaraokeMode(v) {
   settingsStore.lyricKaraokeMode = v
+}
+function setDynamicBgStyle(v) {
+  settingsStore.dynamicBgStyle = v
 }
 function setRhythmFps(v) {
   settingsStore.rhythmFps = v
@@ -1160,7 +1179,7 @@ useScrollMemory('settings', () => document.querySelector('.main-content'))
 .accent-swatch {
   position: relative;
   width: 24px; height: 24px;
-  padding: 0; border: none; border-radius: 50%;
+  padding: 0; border: none; border-radius: 50%; corner-shape: round;
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-standard);
 }

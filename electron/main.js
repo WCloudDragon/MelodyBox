@@ -15,6 +15,16 @@ if (process.platform === 'win32') {
   app.setAppUserModelId('com.melodybox.player')
 }
 
+// thumb:// 协议特权声明（必须在 app ready 之前）。Chromium 新版本对未声明 corsEnabled 的
+// 自定义协议按“不透明来源”处理：crossOrigin=anonymous 的图片直接加载失败，或加载成功但污染
+// canvas（getImageData 抛 SecurityError）。封面取色（动态流光）与封面亮度检测都依赖 canvas 读像素
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'thumb',
+    privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+  }
+])
+
 // 开发模式开启 CDP 调试端口（自动化测试/排查用；打包版不开启）
 if (!app.isPackaged) {
   app.commandLine.appendSwitch('remote-debugging-port', '9222')

@@ -480,6 +480,7 @@ async function removeFromLibrary(tracks) {
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--accent-color);
   color: #fff;
   display: flex;
