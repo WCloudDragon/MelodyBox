@@ -39,6 +39,9 @@ export function useLyricHintScroll({
     scrollState.targetScrollPos = targetScroll
     if (!animate) {
       commitContainerScroll(-targetScroll, 'none')
+      // 立即落位后清除临时 inline transition（切歌过渡期间 commit 会自动跳过写入，避免覆盖淡入）
+      void scrollRef.value.offsetHeight
+      scrollRef.value.style.transition = ''
       return
     }
     commitContainerScroll(-targetScroll, 'transform var(--dur-page) var(--ease-standard)')

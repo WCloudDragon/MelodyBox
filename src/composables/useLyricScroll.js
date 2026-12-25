@@ -46,12 +46,26 @@ export function useLyricScroll({
       return mainRef.value ? mainRef.value.clientHeight : 0
     }
 
+    // 切歌歌词过渡期间（Vue Transition 的 leave/enter 阶段），容器的 opacity/filter
+    // 过渡由 Transition 类控制；此时若写入 inline transition（transform 动画或 none），
+    // 会整体覆盖过渡属性，导致淡出/淡入动画丢失（长间奏首句前定位时最容易触发）。
+    function isLyricsSwitchAnimating() {
+      const el = scrollRef.value
+      if (!el) return false
+      return el.classList.contains('lyrics-next-enter-active')
+        || el.classList.contains('lyrics-prev-enter-active')
+        || el.classList.contains('lyrics-next-leave-active')
+        || el.classList.contains('lyrics-prev-leave-active')
+    }
+
     // 容器滚动位置的唯一写入入口：transform 与 state.currentScrollY 永远同步落值。
     // transition 传 undefined 表示沿用当前过渡（滚轮模式或调用方已自行设置）。
     // 例外：大跨度跳转的 WAAPI 仍由 animate() 驱动，但落值同样走这里。
     function commitContainerScroll(transformY, transition) {
       if (!scrollRef.value) return
-      if (transition !== undefined) scrollRef.value.style.transition = transition
+      if (transition !== undefined && !isLyricsSwitchAnimating()) {
+        scrollRef.value.style.transition = transition
+      }
       scrollRef.value.style.transform = `translate3d(0, ${transformY}px, 0)`
       state.currentScrollY = transformY
     }
@@ -121,8 +135,10 @@ export function useLyricScroll({
         const el = lineRefs.value[i]
         if (el) { el.style.transform = '' }
       }
-      scrollRef.value.style.transition = 'none'
-      void scrollRef.value.offsetHeight  // 强制重排
+      if (!isLyricsSwitchAnimating()) {
+        scrollRef.value.style.transition = 'none'
+        void scrollRef.value.offsetHeight  // 强制重排
+      }
     }
 
     // 目标句时长：判定是否降级为普通滚动（密集短句不适用多米诺）。

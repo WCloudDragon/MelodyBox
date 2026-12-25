@@ -731,14 +731,18 @@ def build_song_text(song):
     """
     构建歌曲的文本表示，用于生成 embedding。
 
-    格式: task: sentence similarity | query: title | artist | genre | year | lyrics前512字符
+    格式: task: sentence similarity | query: title | artist | genre | year | 解析后的干净原文歌词前512字符
+    （歌词解析在后端统一模块 lyrics_parser，去除标签/时间戳/翻译/制作信息后再截断）
     （对称相似度任务前缀：歌曲-歌曲相似、用户画像、情绪查询都在同一语义空间）
     """
+    from services.lyrics_parser import extract_original_lyrics
+
     title = (song.get('title') or '').strip()
     artist = (song.get('artist') or '').strip()
     genre = (song.get('genre') or '').strip()
     year = str(song.get('year') or '').strip()
-    lyrics = (song.get('lyrics') or '').strip()[:512]
+    raw_lyrics = (song.get('lyrics') or '').strip()
+    lyrics = extract_original_lyrics(raw_lyrics)[:512] if raw_lyrics else ''
 
     parts = []
     if title:

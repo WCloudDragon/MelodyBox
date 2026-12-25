@@ -10,7 +10,6 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'v
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
-import { parseLyrics } from '@/utils/parseLyrics'
 import { computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode } from '@/utils/format'
 import { useLyricsSource } from '@/composables/useLyricsSource'
 
@@ -19,8 +18,8 @@ const settings = useSettingsStore()
 const { currentTrack, currentTime, showDesktopLyrics } = storeToRefs(player)
 const { desktopLyricsFontSize, desktopLyricsActiveScale, desktopLyricsTransScale, desktopLyricsViewLines } = storeToRefs(settings)
 
-// 歌词来源：内嵌 or 在线逐字（按播放曲目按需查询）
-const { text: lyricsRaw, source: lyricSource } = useLyricsSource(currentTrack)
+// 歌词来源：后端统一解析（内嵌/在线逐字按设置选择）
+const { lines: lyricsParsed, raw: lyricsRaw, source: lyricSource } = useLyricsSource(currentTrack)
 
 const isElectron = computed(() => !!window.electronAPI)
 // 直接用 location.hash 判断，避免路由初始化时序导致 route.name 为 undefined
@@ -33,11 +32,10 @@ const overlapLines = ref([])
 const switchingTrack = ref(false)
 
 const parsedLyrics = computed(() => {
-  const raw = lyricsRaw.value
-  if (!raw) return []
-  const list = parseLyrics(raw)
+  const list = lyricsParsed.value
+  if (!list || !list.length) return []
   // 纯音乐等无演唱内容：不参与卡拉OK拓展，保持静态常驻
-  if (list.length && /纯音乐/.test(raw)) return list
+  if (/纯音乐/.test(lyricsRaw.value)) return list
   return applyLyricKaraokeMode(list, settings.lyricKaraokeMode)
 })
 
@@ -291,8 +289,8 @@ watch(() => currentTrack.value?.path, () => {
   }
 })
 
-// 歌词来源切换（内嵌 ↔ 在线逐字）：结构重建并立即重推桌面窗口
-watch(lyricSource, () => {
+// 歌词来源切换（内嵌 ↔ 在线逐字）或歌词异步到达（行数变化）：结构重建并立即重推桌面窗口
+watch([lyricSource, () => parsedLyrics.value.length], () => {
   currentLineIndex.value = -1
   overlapLines.value = []
   if (showDesktopLyrics.value && isElectron.value && !isInLyricsWindow.value) {

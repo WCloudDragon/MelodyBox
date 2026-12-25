@@ -8,8 +8,9 @@ MelodyBox 推荐引擎统一配置
 # ==================== 向量版本 ====================
 # 模型或向量结构变化时 +1，旧版本向量会被标记为待重新生成
 # v3/v4：文本与音频切换为 EmbeddingGemma 2（768 维）；IMAGE 为封面图像向量（EmbeddingGemma 2 视觉）
+# TEXT v4：文本输入改为解析后的干净原文歌词（去 LRC/TTML 标签、时间戳、翻译、制作信息），旧文本向量需重建
 # IMAGE v2：视觉 token 预算 280 → 140（压低显存峰值），旧封面向量需重新生成
-TEXT_VECTOR_VERSION = 3
+TEXT_VECTOR_VERSION = 4
 AUDIO_VECTOR_VERSION = 4
 IMAGE_VECTOR_VERSION = 2
 

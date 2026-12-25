@@ -45,11 +45,16 @@
       <!-- Apple Music 风格布局 -->
       <template v-else>
         <div class="np-layout" :class="{ 'is-resizing': isResizing }" :style="lyricsVars">
-          <!-- 左半屏：封面 — 切歌时方向感知动画（出入同时执行） -->
-          <div class="np-layout__cover">
+          <!-- 左半屏：封面 — 切歌时方向感知动画（出入同时执行）；极速连切时隐藏离场层立即切换 -->
+          <div class="np-layout__cover" :class="{ 'is-rapid-cover': coverRapid }">
             <Transition :name="coverAnimName">
               <div class="cover-artwork" :key="currentTrack?.path" ref="coverArtRef" :style="coverArtStyle">
-                <img v-if="currentTrack?.cover" :src="currentTrack.cover" class="cover-artwork__img" decoding="async" @load="onCoverLoad" />
+                <template v-if="currentTrack?.cover">
+                  <!-- 缩略图先出（本地 thumb://，毫秒级），避免快切时空白 -->
+                  <img :key="'thumb-' + currentTrack.path" :src="artworkThumbSrc" class="cover-artwork__img cover-artwork__img--thumb" decoding="async" @load="onCoverLoad" />
+                  <!-- 非连切稳定后叠入原图，保持大图清晰度 -->
+                  <img v-if="fullCoverSrc" :key="'full-' + currentTrack.path" :src="fullCoverSrc" class="cover-artwork__img cover-artwork__img--full" :class="{ 'is-loaded': fullCoverLoaded }" decoding="async" @load="onFullCoverLoad" />
+                </template>
                 <div v-else class="cover-artwork__empty">
                   <el-icon size="64"><Headset /></el-icon>
                 </div>
@@ -59,12 +64,12 @@
 
           <!-- 右半屏：歌词 -->
           <div class="np-layout__lyrics" ref="mainRef" @wheel.prevent="onLyricsWheel">
-            <div v-if="!hasLyrics" class="lyrics-empty-state">
+            <div v-if="!hasLyrics && !lyricsLoading" class="lyrics-empty-state">
               <p class="lyrics-empty-state__icon">🎵</p>
               <p class="lyrics-empty-state__text">未找到歌词</p>
             </div>
 
-            <Transition v-else :name="lyricsAnimName" @before-leave="handleLyricsBeforeLeave">
+            <Transition v-else :name="lyricsAnimName" mode="out-in" @before-leave="handleLyricsBeforeLeave" @enter="handleLyricsEnter" @after-enter="handleLyricsAfterEnter">
               <div class="lyrics-scroll" :class="{ 'is-scrubbing': isScrubbing }" :key="lyricsSourceKey" ref="scrollRef">
               <!-- 空区长间隔提示（仅三点）：首行前显示在列表顶部 -->
               <div v-if="hintVisible && hintAnchorIndex < 0" :key="'hint-top'"
@@ -97,18 +102,16 @@
                 >
                   <div class="lyric-line__inner">
                     <p v-if="line.wordLevel && line.segments && (scrubFocusIndex === index || activeIndexes.some(a => Math.abs(index - a) <= 1) || index === fadingLineIndex || (showUpcomingHint && (index === hintLineIndex || index === hintLineIndex + 1)) || (!activeIndexes.length && index === hintLineIndex + 1))" class="lyric-line__original word-level">
-                      <span
-                        v-for="word in line.words"
-                        :key="word.idx"
-                        class="word-group"
-                      >
-                        <span
-                          v-for="seg in word.chars"
-                          :key="seg.idx"
-                          class="word-seg"
-                          :data-word="seg.text"
-                        >{{ seg.text }}</span>
-                      </span>
+                      <template v-for="word in line.words" :key="word.idx">
+                        <span class="word-group">
+                          <span
+                            v-for="seg in word.chars"
+                            :key="seg.idx"
+                            class="word-seg"
+                            :data-word="seg.text"
+                          >{{ seg.text }}</span>
+                        </span>{{ word.spaceAfter }}
+                      </template>
                     </p>
                     <p v-else class="lyric-line__original">{{ line.original }}</p>
                     <p v-if="line.translation && settings.showLyricsTranslation" class="lyric-line__translation">{{ line.translation }}</p>
@@ -152,9 +155,9 @@ import { ref, computed, watch, nextTick, inject, onMounted, onBeforeUnmount } fr
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
-import { parseLyrics } from '@/utils/parseLyrics'
+import { coverThumbUrl } from '@/config/api'
 import { computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode, getCurrentLyricIndex } from '@/utils/format'
-import { useLyricsSource } from '@/composables/useLyricsSource'
+import { useLyricsSource, prefetchLyrics } from '@/composables/useLyricsSource'
 import { extractCoverColors } from '@/utils/coverColorExtractor'
 import {
   lineCenteredScroll,
@@ -188,9 +191,11 @@ const { lyricsTransScale, lyricsActiveScale } = storeToRefs(settings)
 const { enableLyricsBlur, enableDominoScroll, enableWordLift, wordAnimFps } = storeToRefs(settings)
 const coverOriginRect = inject('coverOriginRect', ref(null))
 
-// 歌词来源：内嵌 or 在线逐字（只在播放当前曲时按需查询）
-const { text: lyricsRaw, source: lyricSource } = useLyricsSource(currentTrack)
-const lyricsSourceKey = computed(() => `${currentTrack.value?.path || ''}|${lyricSource.value || 'none'}`)
+// 歌词来源：后端统一解析（内嵌/在线逐字按设置选择），前端只消费解析后的行结构
+const { lines: lyricsParsed, raw: lyricsRaw, source: lyricSource, loading: lyricsLoading } = useLyricsSource(currentTrack)
+// 仅按歌曲路径作为歌词块 key：切歌时触发先出后进动画；
+// 同曲内来源切换（内嵌 ↔ 在线 TTML）原地更新行数据，不重播切歌动画
+const lyricsSourceKey = computed(() => currentTrack.value?.path || '')
 
 const mainRef = ref(null)
 const scrollRef = ref(null)
@@ -375,20 +380,24 @@ const isAuroraBg = computed(() =>
 
 // HTTP cover URL → thumb:// URL，绕过 Flask 直读本地缩略图，零 HTTP 开销
 function toThumbUrl(coverUrl, size = 332) {
-  if (!coverUrl) return null
-  try {
-    const u = new URL(coverUrl)
-    const coverPath = u.searchParams.get('path')
-    if (coverPath) {
-      const basename = decodeURIComponent(coverPath).split(/[/\\]/).pop()
-      if (basename) return `thumb://${size}/${basename}`
-    }
-  } catch {}
-  return coverUrl // fallback：非标准 HTTP URL 走原路径
+  return coverThumbUrl(coverUrl, size) || null
 }
 
 // 模糊背景使用200px缩略图（小图模糊后放大，性能优化）
 const bgBlurCover = computed(() => toThumbUrl(currentTrack.value?.cover, 200))
+
+// 主封面：缩略图立即显示，非连切稳定后再叠入原图保证清晰度
+const artworkThumbSrc = computed(() => toThumbUrl(currentTrack.value?.cover, 332))
+const fullCoverLoaded = ref(false)
+function onFullCoverLoad() { fullCoverLoaded.value = true }
+// 快速/极速连切状态（声明提前供 fullCoverSrc / 模板使用）
+const coverRapid = ref(false)
+const fullCoverSrc = computed(() => {
+  const cover = currentTrack.value?.cover
+  if (!cover || coverRapid.value) return ''
+  // 非本地缩略图（远程封面）与缩略图地址相同，不重复叠一层原图
+  return cover === artworkThumbSrc.value ? '' : cover
+})
 
 // 封面亮度检测（用于动态调整背景亮度）
 const coverBrightness = ref(128) // 默认中等亮度
@@ -496,6 +505,36 @@ const lyricsAnimName = computed(() => {
   return `lyrics-${coverAnimDir.value}`
 })
 
+// 快速/极速连切判定：切歌间隔小于阈值时封面/歌词不做 0.6s 过渡动画，直接瞬切。
+// 否则每次切歌新封面都从 opacity:0 重新淡入、旧封面离场层叠加多层，
+// 连切期间封面几乎看不见，观感上就是“封面一直加载不过来”。
+const RAPID_SWITCH_GAP_MS = 380
+const RAPID_SETTLE_MS = 650
+let _lastTrackSwitchAt = 0
+let _rapidSettleTimer = null
+let _coverAnimTimer = null
+let _lastSwitchWasRapid = false
+
+function markTrackSwitchRapid() {
+  const now = performance.now()
+  const rapid = _lastTrackSwitchAt > 0 && now - _lastTrackSwitchAt < RAPID_SWITCH_GAP_MS
+  _lastTrackSwitchAt = now
+  _lastSwitchWasRapid = rapid
+  fullCoverLoaded.value = false
+  if (!rapid) return rapid
+  coverRapid.value = true
+  if (_rapidSettleTimer) clearTimeout(_rapidSettleTimer)
+  _rapidSettleTimer = setTimeout(() => {
+    _rapidSettleTimer = null
+    coverRapid.value = false
+  }, RAPID_SETTLE_MS)
+  // 取消尚未结束的切歌动画状态，确保新元素按 cover-none/lyrics-none 立即显示
+  if (_coverAnimTimer) { clearTimeout(_coverAnimTimer); _coverAnimTimer = null }
+  coverAnimDir.value = null
+  if (player.songChangeDirection) player.songChangeDirection = null
+  return rapid
+}
+
 // 滚动引擎会把 transform 过渡写成 inline style（通常是 none），
 // 它会覆盖离场类里的 opacity/filter 过渡，导致旧歌词瞬间消失。
 // 离场前把淡出过渡补进 inline 列表：保留原有 transform 过渡（避免跳位），
@@ -503,7 +542,8 @@ const lyricsAnimName = computed(() => {
 function handleLyricsBeforeLeave(el) {
   // 只有切歌（next/prev）才做淡出；来源切换等 lyrics-none 场景保持瞬时
   if (!el || !coverAnimDir.value) return
-  const fade = 'opacity 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0), filter 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.0)'
+  // 与封面切歌动画同总时长：--dur-slower(0.6s) 二等分 = 淡出/淡入各 0.3s
+  const fade = 'opacity var(--lyric-switch-half) var(--ease-standard), filter var(--lyric-switch-half) var(--ease-standard)'
   const cur = el.style.transition
   if (!cur || cur === 'none') {
     el.style.transition = fade
@@ -514,6 +554,22 @@ function handleLyricsBeforeLeave(el) {
 const windowWidth = ref(window.innerWidth)
 
 // 按当前播放时刻重新定位歌词（打开面板 / 窗口 resize 共用）
+// 顺序切歌动画（mode="out-in"）：旧歌词离场完毕、新歌词块刚插入 DOM 时就按当前时刻定位，
+// 保证淡入首帧开始前第一行已居中（不能等到 after-enter，否则整段淡入期间第一行都偏下）
+function handleLyricsEnter() {
+  if (!props.visible) return
+  repositionToCurrent()
+}
+
+// 新歌词淡入完成后再兜底定位一次（处理字体/换行度量微调）
+async function handleLyricsAfterEnter() {
+  if (!props.visible) return
+  await nextTick()
+  await repositionToCurrent()
+  const act = activeIndexes.value
+  if (act.length > 0 && _lastWordIndex(act) >= 0) startWordAnimLoop()
+}
+
 async function repositionToCurrent() {
   if (!hasLyrics.value || !scrollRef.value) return
   const { activeIndexes: act } = computeActiveSet(parsedLyrics.value, player.getLiveTime())
@@ -733,7 +789,8 @@ function applyFlyerRect(wrapper, clipEl, shadowEl, { l, t, w, h, br, sh }) {
  * 结构分两层：clip 负责圆角裁剪图片；shadow 在 clip 之外，避免 overflow 裁掉外阴影。
  */
 function flyCover(fromRect, toRect, fromBR, toBR, { shadowFrom = 0, shadowTo = 1, arcFlip = false } = {}) {
-  const coverUrl = currentTrack.value?.cover
+  // 飞行段使用本地缩略图（与面板主封面首层一致）：零 HTTP 等待、已预加载可直接解码
+  const coverUrl = artworkThumbSrc.value
   if (!coverUrl) return Promise.resolve()
 
   // 确保封面已解码后再启动动画，消除首次触发时实时解码卡顿
@@ -967,17 +1024,48 @@ function lineStyle(index) {
   })
 }
 
+// 逐字行渲染数据：把词尾空格从 .word-group 中拆出来作为词组后的普通文本节点。
+// inline-flex 会把词尾空格计入行宽，导致逐字行比逐句行提前一个词换行；
+// 拆出后空格参与普通文本断行（行尾空格悬挂），逐字/逐句两种渲染断行点完全一致。
+// 只拆分显示文本，不改 line.segments：.word-seg 数量与顺序不变，卡拉OK按索引驱动不受影响。
+function buildDisplayWords(words) {
+  return words.map((word) => {
+    const chars = word.chars
+    const lastIdx = chars.length - 1
+    const lastSeg = chars[lastIdx]
+    let lastText = lastSeg ? lastSeg.text : ''
+    let spaceAfter = ''
+    if (lastSeg) {
+      const match = lastText.match(/[\u00A0\s]+$/)
+      if (match) {
+        spaceAfter = match[0].replace(/\u00A0/g, ' ')
+        lastText = lastText.slice(0, lastText.length - match[0].length)
+      }
+    }
+    return {
+      idx: word.idx,
+      chars: chars.map((seg, i) => ({ idx: seg.idx, text: i === lastIdx ? lastText : seg.text })),
+      spaceAfter
+    }
+  })
+}
+
 const parsedLyrics = computed(() => {
-  const raw = lyricsRaw.value
-  if (!raw) return []
-  const list = parseLyrics(raw)
+  const list = lyricsParsed.value
+  if (!list || !list.length) return []
   // 纯音乐等无演唱内容：末行代表整首纯音乐，不触发“末行取短”，保持常驻显示
-  if (list.length && /纯音乐/.test(raw)) {
-    list[list.length - 1].end = null
-    return list
+  let lines
+  if (/纯音乐/.test(lyricsRaw.value)) {
+    const copied = list.slice()
+    copied[copied.length - 1] = { ...copied[copied.length - 1], end: null }
+    lines = copied
+  } else {
+    // 卡拉OK模式：处理逐字/逐句混排（逐字歌词里个别短句缺逐字时间戳的问题）
+    lines = applyLyricKaraokeMode(list, settings.lyricKaraokeMode)
   }
-  // 卡拉OK模式：处理逐字/逐句混排（逐字歌词里个别短句缺逐字时间戳的问题）
-  return applyLyricKaraokeMode(list, settings.lyricKaraokeMode)
+  return lines.map(line => (line.words && line.words.length
+    ? { ...line, words: buildDisplayWords(line.words) }
+    : line))
 })
 
 const hasLyrics = computed(() => parsedLyrics.value.length > 0)
@@ -1070,29 +1158,8 @@ watch(showUpcomingHint, (val) => {
   }
 }, { immediate: true })
 
-// 用 canvas 实测 MiSans VF 在当前字重下的平均字形进宽，替代“(字号+1)”的估算模型。
-// 可变字体的进宽并不随字号线性变化（例如 37px 的进宽只比 32px 宽约 3%），
-// 旧估算会高估活跃行的容量差，导致临界句在两个稳态间换行跳变。
-let _measureCtx = null
-const CALIB_STR = '0123456789 abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ      '
-function measureAdvance(fontPx, weight) {
-  try {
-    const fontStr = `${weight} ${fontPx}px 'MiSans VF', 'MiSans', sans-serif`
-    if (typeof document !== 'undefined' && document.fonts && !document.fonts.check(fontStr)) return null
-    if (!_measureCtx) {
-      const canvas = document.createElement('canvas')
-      _measureCtx = canvas.getContext('2d')
-    }
-    _measureCtx.font = fontStr
-    return _measureCtx.measureText(CALIB_STR).width / CALIB_STR.length
-  } catch {
-    return null
-  }
-}
-const fontsReady = ref(false)
 if (typeof document !== 'undefined' && document.fonts) {
   document.fonts.ready.then(() => {
-    fontsReady.value = true
     // 字体度量生效后换行位置会整体变化，冻结过渡并重新居中
     freezeLayoutFor(320)
     nextTick(scheduleRecenter)
@@ -1107,38 +1174,31 @@ const lyricsVars = computed(() => {
   const activeFont = Math.round(base * active)
   const transActiveFont = Math.round(trans * active)
   const weight = lyricsFontWeight.value
-  // 实测字形进宽（+1px letter-spacing）；字体未就绪时退回旧估算模型，就绪后自动重算
-  const advBase = measureAdvance(base, weight)
-  const advActive = measureAdvance(activeFont, weight)
-  const advTrans = measureAdvance(trans, weight)
-  const advTransActive = measureAdvance(transActiveFont, weight)
-  const measured = fontsReady.value
-    && advBase != null && advActive != null && advTrans != null && advTransActive != null
-  const effBase = measured ? advBase + 1 : base + 1
-  const effActive = measured ? advActive + 1 : activeFont + 1
-  const effTrans = measured ? advTrans + 1 : trans + 1
-  const effTransActive = measured ? advTransActive + 1 : transActiveFont + 1
-  // 以活跃行（字号更大、容纳更少）为瓶颈，计算两行各自的 em max-width，确保换行位置绝对一致
-  const availWidth = Math.max(200, windowWidth.value * 0.5 - 72)
-  const activeChars = Math.max(5, Math.floor(availWidth / effActive))
-  // +4px 安全余量，统一吸收亚像素渲染波动，避免活跃/非活跃态切换时边界字符闪烁
-  const safetyPx = 4
-  const nonActiveMaxEm = (activeChars * effBase + safetyPx) / base
-  const activeMaxEm = (activeChars * effActive + safetyPx) / activeFont
-  // 翻译行同理，基于翻译活跃字号计算
-  const transActiveChars = Math.max(3, Math.floor(availWidth / effTransActive))
-  const transNonActiveMaxEm = (transActiveChars * effTrans + safetyPx) / trans
-  const transActiveMaxEm = (transActiveChars * effTransActive + safetyPx) / transActiveFont
+  // 订阅 windowWidth：窗口尺寸变化时重算可用宽度
+  const winW = windowWidth.value
+  // 歌词列实际可用宽度 = 列宽 - 左右内边距 32px * 2
+  // （不能只用 windowWidth * 0.5 直接减，会漏算 .np-layout 与歌词列内边距而高估可用宽度）
+  const availWidth = Math.max(200, mainRef.value ? mainRef.value.clientWidth - 64 : winW * 0.5 - 104)
+  // 防止换行（活跃 / 非活跃 / 0.8s 字号过渡全过程断行点一致）：
+  // 1) max-width 统一用「活跃字号下的可用宽度」换算成固定 em，活跃与非活跃共用同一上限；
+  //    em 随 font-size 等比缩放，字号过渡期间宽度上限与文字宽度同步缩放，不会中途重排；
+  // 2) letter-spacing 也用 em（活跃字号下 1px），随字号等比缩放，消除固定 1px 字距
+  //    在大小字号下占比不同导致的临界句断行漂移；
+  // 3) 译文与原文各自以自己的活跃字号换算。
+  const originalLimitEm = availWidth / activeFont
+  const transLimitEm = availWidth / transActiveFont
   return {
     '--lyrics-base-original': base + 'px',
     '--lyrics-base-trans': trans + 'px',
-    '--lyrics-active-original': Math.round(base * active) + 'px',
-    '--lyrics-active-trans': Math.round(trans * active) + 'px',
-    '--lyrics-weight': lyricsFontWeight.value,
-    '--lyrics-ch-limit': nonActiveMaxEm + 'em',
-    '--lyrics-active-ch-limit': activeMaxEm + 'em',
-    '--lyrics-trans-ch-limit': transNonActiveMaxEm + 'em',
-    '--lyrics-trans-active-ch-limit': transActiveMaxEm + 'em'
+    '--lyrics-active-original': activeFont + 'px',
+    '--lyrics-active-trans': transActiveFont + 'px',
+    '--lyrics-weight': weight,
+    '--lyrics-letter-spacing': (1 / activeFont) + 'em',
+    '--lyrics-trans-letter-spacing': (1 / transActiveFont) + 'em',
+    '--lyrics-ch-limit': originalLimitEm + 'em',
+    '--lyrics-active-ch-limit': originalLimitEm + 'em',
+    '--lyrics-trans-ch-limit': transLimitEm + 'em',
+    '--lyrics-trans-active-ch-limit': transLimitEm + 'em'
   }
 })
 
@@ -1509,53 +1569,107 @@ function scrollToActiveGroup(animate = true) {
 
 
 
-// 预加载封面到浏览器缓存并强制解码：decode() 确保图片完全就绪，不阻塞过渡动画
-// 策略：缓存播放队列中当前曲目前后各 5 首的封面（共最多 11 张），连续切歌几乎零延迟
+// 预加载封面缩略图到内存缓存并解码：缩略图走 thumb:// 本地直读，体积远小于原图；
+// 只保留当前队列窗口内任务，并发受限（最多 3 个），滑出窗口的排队任务直接丢弃，
+// 避免极速切歌时整图请求/解码任务堆积、互相抢占
 const _coverCache = new Map()
+const _coverPending = new Map()
 const PRELOAD_WINDOW = 5
+const PRELOAD_MAX_ACTIVE = 3
+const PRELOAD_CACHE_LIMIT = PRELOAD_WINDOW * 2 + 3
+const _preloadQueue = []
+let _preloadWanted = new Set()
+let _preloadActive = 0
 
-function _preloadOne(url) {
-  if (!url || _coverCache.has(url)) return
-  const img = new Image()
-  img.src = url
-  img.decode().then(() => {
+function _loadCoverImage(url) {
+  if (!url) return Promise.resolve(null)
+  if (_coverCache.has(url)) return Promise.resolve(_coverCache.get(url))
+  const pending = _coverPending.get(url)
+  if (pending) return pending
+  const p = new Promise((resolve) => {
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = url
+    img.decode().then(() => resolve(img)).catch(() => resolve(null))
+  }).then((img) => {
+    _coverPending.delete(url)
+    if (!img) return null
     _coverCache.set(url, img)
-    // 保留最近 11 张，超出删最旧的
-    while (_coverCache.size > PRELOAD_WINDOW * 2 + 1) {
+    while (_coverCache.size > PRELOAD_CACHE_LIMIT) {
       _coverCache.delete(_coverCache.keys().next().value)
     }
-  }).catch(() => {})
+    return img
+  })
+  _coverPending.set(url, p)
+  return p
+}
+
+function _pumpCoverPreload() {
+  while (_preloadActive < PRELOAD_MAX_ACTIVE && _preloadQueue.length) {
+    const url = _preloadQueue.shift()
+    if (!url || !_preloadWanted.has(url) || _coverCache.has(url) || _coverPending.has(url)) continue
+    _preloadActive++
+    _loadCoverImage(url).finally(() => {
+      _preloadActive--
+      _pumpCoverPreload()
+    })
+  }
 }
 
 // 确保封面已解码就绪：优先命中 _coverCache，未命中时主动加载。
 // 返回解码后的 Image（含 naturalWidth/Height），供飞入动画直接取原比例。
 function _ensureCoverReady(url) {
-  if (!url) return Promise.resolve(null)
-  if (_coverCache.has(url)) return Promise.resolve(_coverCache.get(url))
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.src = url
-    img.decode().then(() => {
-      _coverCache.set(url, img)
-      while (_coverCache.size > PRELOAD_WINDOW * 2 + 1) {
-        _coverCache.delete(_coverCache.keys().next().value)
-      }
-      resolve(img)
-    }).catch(() => resolve(null)) // 即使加载失败也不阻塞飞行动画
-  })
+  return _loadCoverImage(url)
 }
 
-// 当前索引或队列变化时，预取邻近封面
+// 当前索引或队列变化时，预取邻近封面缩略图（当前曲目优先）
 watch([currentIndex, queue], ([idx, q]) => {
-  if (!q.length || idx == null) return
-  const start = Math.max(0, idx - PRELOAD_WINDOW)
-  const end = Math.min(q.length, idx + PRELOAD_WINDOW + 1)
-  for (let i = start; i < end; i++) {
-    _preloadOne(q[i]?.cover)
+  if (!q.length || idx == null) {
+    _preloadWanted = new Set()
+    _preloadQueue.length = 0
+    return
   }
+  const urls = []
+  const add = (i) => {
+    if (i < 0 || i >= q.length) return
+    const u = toThumbUrl(q[i]?.cover, 332)
+    if (u && !urls.includes(u)) urls.push(u)
+  }
+  add(idx)
+  for (let d = 1; d <= PRELOAD_WINDOW; d++) {
+    add(idx + d)
+    add(idx - d)
+  }
+  _preloadWanted = new Set(urls)
+  for (let i = _preloadQueue.length - 1; i >= 0; i--) {
+    if (!_preloadWanted.has(_preloadQueue[i])) _preloadQueue.splice(i, 1)
+  }
+  for (const u of urls) {
+    if (_coverCache.has(u) || _coverPending.has(u) || _preloadQueue.includes(u)) continue
+    _preloadQueue.push(u)
+  }
+  _pumpCoverPreload()
 }, { immediate: true })
 
+// 邻近曲目歌词预取：内嵌先预热，ttml 优先时后台同时查 TTML（命中则切歌时直接取 TTML）
+const LYRIC_PREFETCH_WINDOW = 2
+watch(
+  [currentIndex, queue, () => settings.lyricsSourceOrder, () => settings.enableOnlineLyrics],
+  ([idx, q]) => {
+    if (!q.length || idx == null) {
+      // 队列为空时清空预取窗口，取消过期的在线歌词任务
+      prefetchLyrics([], settings.lyricsSourceOrder, settings.enableOnlineLyrics)
+      return
+    }
+    const start = Math.max(0, idx - LYRIC_PREFETCH_WINDOW)
+    const end = Math.min(q.length, idx + LYRIC_PREFETCH_WINDOW + 1)
+    prefetchLyrics(q.slice(start, end), settings.lyricsSourceOrder, settings.enableOnlineLyrics)
+  },
+  { immediate: true }
+)
+
 watch(() => currentTrack.value?.path, () => {
+  markTrackSwitchRapid()
   activeIndexes.value = []
   visibleBackgrounds.value = new Set()
   for (const key in backgroundEls) delete backgroundEls[key]
@@ -1599,9 +1713,10 @@ watch(() => currentTrack.value?.path, () => {
   }
 })
 
-// 歌词来源切换（内嵌 ↔ 在线逐字）：旧 DOM 已随 :key 重建，
-// 这里清理滚动动画状态并按当前时刻瞬时定位，避免沿用上一份歌词的行索引
-watch(lyricSource, async () => {
+// 歌词来源切换（内嵌 ↔ 在线逐字）或歌词异步到达（空 ↔ 非空）：
+// 旧 DOM 已随 :key 重建，这里清理滚动动画状态并按当前时刻瞬时定位，
+// 避免切歌后歌词晚到几毫秒时首帧高亮/滚动没有跟上
+watch([lyricSource, hasLyrics], async () => {
   if (scrollState.lyricsScrollCleanup) { scrollState.lyricsScrollCleanup(); scrollState.lyricsScrollCleanup = null }
   scrollState.smoothAnimTarget = -1
   scrollState.dominoCascadeActive = false
@@ -1610,6 +1725,7 @@ watch(lyricSource, async () => {
   scrollState.currentScrollY = 0
   activeIndexes.value = []
   visibleBackgrounds.value = new Set()
+  lineRefs.value = {}
   for (const key in backgroundEls) delete backgroundEls[key]
   hintVisible.value = false
   hintLeaving.value = false
@@ -1620,19 +1736,31 @@ watch(lyricSource, async () => {
   _dotsH = 0
   stopWordAnimLoop()
   await nextTick()
-  if (props.visible) await repositionToCurrent()
+  if (props.visible) {
+    await repositionToCurrent()
+    if (hasLyrics.value && activeIndexes.value.length > 0 && _lastWordIndex(activeIndexes.value) >= 0) {
+      await nextTick()
+      startWordAnimLoop()
+    }
+  }
 })
 
-// 监听切歌方向，设置封面动画方向，动画结束后清除
+// 监听切歌方向，设置封面/歌词动画方向，动画结束后清除；
+// 快速连切期间跳过切歌动画（由 markTrackSwitchRapid 置位）
 watch(songChangeDirection, (dir) => {
-  if (dir) {
-    coverAnimDir.value = dir
-    // 动画结束后清除方向（cover 动画 0.6s + 少许余量）
-    setTimeout(() => {
-      coverAnimDir.value = null
-      player.songChangeDirection = null
-    }, 650)
+  if (!dir) return
+  if (_lastSwitchWasRapid || coverRapid.value) {
+    coverAnimDir.value = null
+    return
   }
+  coverAnimDir.value = dir
+  // 动画结束后清除方向（cover 动画 0.6s + 少许余量）
+  if (_coverAnimTimer) clearTimeout(_coverAnimTimer)
+  _coverAnimTimer = setTimeout(() => {
+    _coverAnimTimer = null
+    coverAnimDir.value = null
+    player.songChangeDirection = null
+  }, 650)
 })
 
 onBeforeUnmount(() => {
@@ -1641,6 +1769,8 @@ onBeforeUnmount(() => {
   stopRhythmLoop()
   stopDotsScaleLoop()
   removeFlyer()
+  if (_rapidSettleTimer) { clearTimeout(_rapidSettleTimer); _rapidSettleTimer = null }
+  if (_coverAnimTimer) { clearTimeout(_coverAnimTimer); _coverAnimTimer = null }
   if (scrollState.lyricsScrollCleanup) { scrollState.lyricsScrollCleanup(); scrollState.lyricsScrollCleanup = null }
 })
 </script>
@@ -1910,8 +2040,16 @@ onBeforeUnmount(() => {
   transform: translateZ(0);
   backface-visibility: hidden;
   background: #1a1a1a;
+  position: relative;
 }
 .cover-artwork__img { width: 100%; height: 100%; object-fit: cover; }
+.cover-artwork__img--thumb { position: relative; z-index: 0; }
+/* 原图加载完成后叠在缩略图之上淡入，兼顾首帧速度与大图清晰度 */
+.cover-artwork__img--full {
+  position: absolute; inset: 0; z-index: 1;
+  opacity: 0; transition: opacity 0.28s var(--ease-standard);
+}
+.cover-artwork__img--full.is-loaded { opacity: 1; }
 .cover-artwork__empty {
   width: 100%; height: 100%;
   background: rgba(255,255,255,0.06);
@@ -1925,6 +2063,8 @@ onBeforeUnmount(() => {
   position: relative;
   mask-image: linear-gradient(to bottom, transparent 0%, #000 15%, #000 85%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 15%, #000 85%, transparent 100%);
+  /* 歌词顺序切歌动画的单段时长：总时长与封面切歌动画一致（--dur-slower = 0.6s） */
+  --lyric-switch-half: calc(var(--dur-slower, 0.6s) / 2);
 }
 .lyrics-scroll {
   padding: 50vh 0 40vh;
@@ -1983,19 +2123,30 @@ onBeforeUnmount(() => {
   margin: 0; font-size: var(--lyrics-base-original, 16px); line-height: 1.4;
   font-weight: var(--lyrics-weight, 700); color: rgba(255,255,255,0.25);
   max-width: var(--lyrics-ch-limit);
-  /* 字重两端取同一变量、不会变化，去掉无意义的 font-weight 过渡 */
-  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard), max-width 0.8s var(--ease-standard);
+  /* 防止换行：字距用 em 随字号等比缩放（活跃字号下 1px）；pre-wrap 保留连续空格并允许
+     空格处换行（行尾空格悬挂）；关闭字偶距/连字，使逐字行的单字 inline-block 与逐句行
+     文本度量一致，同一句在活跃/非活跃与两种渲染模式下断行点完全相同 */
+  white-space: pre-wrap;
+  letter-spacing: var(--lyrics-letter-spacing, 0.0256em);
+  font-kerning: none;
+  font-variant-ligatures: none;
+  /* max-width 用固定 em，随 font-size 同步缩放，无需单独过渡；
+     字重两端取同一变量、不会变化，去掉无意义的 font-weight 过渡 */
+  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard);
 }
 .lyric-line__translation {
   margin: 0; font-size: var(--lyrics-base-trans, 10px); line-height: 1.3;
   font-weight: var(--lyrics-weight, 700); color: rgba(255,255,255,0.12);
   max-width: var(--lyrics-trans-ch-limit);
-  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard), max-width 0.8s var(--ease-standard);
+  white-space: pre-wrap;
+  letter-spacing: var(--lyrics-trans-letter-spacing, 0.0357em);
+  font-kerning: none;
+  font-variant-ligatures: none;
+  transition: color 0.8s var(--ease-standard), font-size 0.8s var(--ease-standard);
 }
 /* 对唱：第二位演唱者的行靠右（不分色，仅站位区分） */
 .lyric-line--right { text-align: right; }
 .lyric-line--right .lyric-line__inner { align-items: flex-end; }
-.lyric-line--right .lyric-line__original.word-level { justify-content: flex-end; }
 
 /* 背景人声：次级小字，只在自身时间段出现 */
 .lyric-line__bg {
@@ -2033,17 +2184,18 @@ onBeforeUnmount(() => {
   color: rgba(255,255,255,0.4); font-size: var(--lyrics-active-trans, 14px);
   max-width: var(--lyrics-trans-active-ch-limit);
 }
-/* 逐字歌词 */
+/* 逐字歌词：走普通行内文本流（词尾空格已拆到词组外，作为普通文本节点参与断行），
+   不再用 inline-flex——flex 会把词尾空格计入行宽，导致逐字行比逐句行少容纳一个词 */
 .lyric-line__original.word-level {
-  display: inline-flex; flex-wrap: wrap;
-  justify-content: flex-start; gap: 0; white-space: pre;
+  display: block;
+  white-space: pre-wrap;
 }
 
-/* 词分组：拉丁词为不可断的整体，换行只发生在词间；
-   单词不可断由格式层把 CJK 字符拆成独立单字组实现（每字一组），
-   因此这里统一 inline-flex 即可同时满足两者 */
+/* 词分组：拉丁词为不可断的整体（nowrap），CJK 单字组之间自然可断；
+   单词不可断由格式层把 CJK 字符拆成独立单字组实现（每字一组） */
 .word-group {
-  display: inline-flex;
+  display: inline;
+  white-space: nowrap;
 }
 
 .word-seg {
@@ -2297,10 +2449,18 @@ onBeforeUnmount(() => {
   transition: none;
 }
 
-/* ===== 歌词切歌过渡动画：旧歌词先淡出，新歌词再淡入（有先后，不交叉） ===== */
+/* 极速连切：隐藏旧封面的离场层，避免多个封面叠在一起；
+   当前项以 cover-none 立即显示，连切期间封面始终即时跟随当前曲目 */
+.np-layout__cover.is-rapid-cover .cover-next-leave-active,
+.np-layout__cover.is-rapid-cover .cover-prev-leave-active {
+  display: none;
+}
+
+/* ===== 歌词切歌过渡动画：旧歌词先淡出，新歌词再淡入（有先后，不交叉） =====
+   每段 0.3s（--dur-slower 0.6s 的一半），总时长 0.6s，与封面切歌动画一致 */
 .lyrics-next-leave-active,
 .lyrics-prev-leave-active {
-  transition: opacity var(--dur-slow) var(--ease-standard), filter var(--dur-slow) var(--ease-standard);
+  transition: opacity var(--lyric-switch-half) var(--ease-standard), filter var(--lyric-switch-half) var(--ease-standard);
   position: absolute;
   top: 0;
   width: 100%;
@@ -2308,8 +2468,8 @@ onBeforeUnmount(() => {
 }
 .lyrics-next-enter-active,
 .lyrics-prev-enter-active {
-  /* 延迟一个完整的淡出时长再开始淡入，形成「先出后进」的顺序 */
-  transition: opacity var(--dur-slow) var(--ease-standard) 0.4s, filter var(--dur-slow) var(--ease-standard) 0.4s;
+  /* 由 Vue mode="out-in" 保证先淡出旧歌词，再淡入新歌词 */
+  transition: opacity var(--lyric-switch-half) var(--ease-standard), filter var(--lyric-switch-half) var(--ease-standard);
   position: relative;
   z-index: 1;
 }

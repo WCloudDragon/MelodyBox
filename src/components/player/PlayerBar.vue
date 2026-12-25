@@ -23,9 +23,9 @@
     <div class="player-bar__inner">
       <!-- 左侧：封面 + 歌名歌手 -->
       <div class="player-bar__left" ref="leftRef" :style="{ '--center-shift-x': centerShiftX + 'px' }" v-ripple @click="toggleNowPlaying" @contextmenu.prevent="onInfoContextMenu" title="点击查看歌词">
-        <div class="now-playing">
+        <div class="now-playing" :class="{ 'is-rapid-cover': coverRapid }">
           <Transition :name="coverAnimName">
-            <img v-if="currentTrack?.cover" :key="currentTrack?.path" :src="currentTrack.cover" class="cover" ref="coverRef" :style="coverStyle" @load="onCoverLoad" />
+            <img v-if="currentTrack?.cover" :key="currentTrack?.path" :src="coverThumbSrc" class="cover" ref="coverRef" :style="coverStyle" @load="onCoverLoad" />
             <div v-else :key="'empty'" class="cover cover--empty" ref="coverRef">
               <el-icon size="22"><Headset /></el-icon>
             </div>
@@ -241,6 +241,7 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { usePlayerStore, PLAY_MODES } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
+import { coverThumbUrl } from '@/config/api'
 import { formatDuration } from '@/utils/format'
 import QueuePanel from '@/components/player/QueuePanel.vue'
 import ContextMenu from '@/components/music/ContextMenu.vue'
@@ -373,12 +374,57 @@ const coverAnimName = computed(() => {
   if (!coverAnimDir.value) return 'cover-none'
   return `cover-${coverAnimDir.value}`
 })
+const coverThumbSrc = computed(() => coverThumbUrl(currentTrack.value?.cover))
+
+// 快速/极速连切：切歌间隔小于阈值时不做切歌动画，避免每个新封面都从 opacity:0 重新淡入、
+// 旧封面离场层叠多层，导致连切期间封面看起来“一直加载不出来”
+const RAPID_SWITCH_GAP_MS = 380
+const RAPID_SETTLE_MS = 650
+const coverRapid = ref(false)
+let _lastTrackSwitchAt = 0
+let _rapidSettleTimer = null
+let _animTimer = null
+let _lastSwitchWasRapid = false
+
+function markTrackSwitchRapid() {
+  const now = performance.now()
+  const rapid = _lastTrackSwitchAt > 0 && now - _lastTrackSwitchAt < RAPID_SWITCH_GAP_MS
+  _lastTrackSwitchAt = now
+  _lastSwitchWasRapid = rapid
+  if (!rapid) return
+  coverRapid.value = true
+  if (_rapidSettleTimer) clearTimeout(_rapidSettleTimer)
+  _rapidSettleTimer = setTimeout(() => {
+    _rapidSettleTimer = null
+    coverRapid.value = false
+  }, RAPID_SETTLE_MS)
+  if (_animTimer) { clearTimeout(_animTimer); _animTimer = null }
+  infoAnimDir.value = null
+  coverAnimDir.value = null
+  if (player.songChangeDirection) player.songChangeDirection = null
+}
+
+watch(() => currentTrack.value?.path, markTrackSwitchRapid)
+
 watch(songChangeDirection, (dir) => {
-  if (dir) {
-    infoAnimDir.value = dir
-    coverAnimDir.value = dir
-    setTimeout(() => { infoAnimDir.value = null; coverAnimDir.value = null }, 650)
+  if (!dir) return
+  if (_lastSwitchWasRapid || coverRapid.value) {
+    infoAnimDir.value = null
+    coverAnimDir.value = null
+    return
   }
+  infoAnimDir.value = dir
+  coverAnimDir.value = dir
+  if (_animTimer) clearTimeout(_animTimer)
+  _animTimer = setTimeout(() => {
+    _animTimer = null
+    infoAnimDir.value = null
+    coverAnimDir.value = null
+  }, 650)
+})
+onBeforeUnmount(() => {
+  if (_rapidSettleTimer) clearTimeout(_rapidSettleTimer)
+  if (_animTimer) clearTimeout(_animTimer)
 })
 
 defineExpose({ coverEl: coverRef, showQueue, closeQueue: () => { showQueue.value = false } })
@@ -1130,5 +1176,13 @@ function onVolumeWheel(e) {
 .cover-none-enter-active,
 .cover-none-leave-active {
   transition: none;
+}
+
+/* 极速连切：隐藏旧封面/旧信息的离场层，避免多层叠加；当前项以 cover-none 立即显示 */
+.now-playing.is-rapid-cover .cover-next-leave-active,
+.now-playing.is-rapid-cover .cover-prev-leave-active,
+.now-playing.is-rapid-cover .info-next-leave-active,
+.now-playing.is-rapid-cover .info-prev-leave-active {
+  display: none;
 }
 </style>
