@@ -12,27 +12,30 @@
 
   <transition name="panel-slide" @after-leave="$emit('afterLeave')">
     <div v-if="visible" class="np-overlay" :style="{ '--np-inset-left': insetLeft }" @click.self="$emit('close')">
-      <!-- 背景：经典样式 = 模糊封面 + 流光；双色晕样式 = 取色色彩场直接铺满背景（无模糊封面） -->
-      <div class="np-bg" :class="{ 'np-bg--aurora': isAuroraBg }" :style="isAuroraBg ? auroraVars : null">
+      <!-- 背景：经典样式 = 模糊封面 + 光球；流体色场样式 = WebGL2 封面模糊色场（无模糊封面） -->
+      <div class="np-bg" :class="{ 'np-bg--liquid': isLiquidBg }">
         <Transition name="bg-fade">
-          <img v-if="bgBlurCover && !isAuroraBg" :key="currentTrack?.path" :src="bgBlurCover" class="np-bg__img" :style="{ filter: `blur(60px) brightness(${bgBrightness})` }" decoding="async" />
+          <img v-if="bgBlurCover && (!isLiquidBg || liquidUnsupported)" :key="currentTrack?.path" :src="bgBlurCover" class="np-bg__img" :style="{ filter: `blur(60px) brightness(${bgBrightness})` }" decoding="async" />
         </Transition>
-        <!-- 动态流光：经典 6 光球 / 双色晕（整屏色彩场，仅 transform 动画） -->
+        <!-- 动态流光：经典 6 光球 / 流体色场（WebGL2 画布） -->
         <div
           v-if="settings.enableDynamicBg && currentTrack?.cover"
           class="np-bg__flow"
-          :class="{ 'np-bg__flow--aurora': settings.dynamicBgStyle === 'aurora' }"
+          :class="{ 'np-bg__flow--liquid': isLiquidBg }"
         >
           <template v-if="settings.dynamicBgStyle === 'blobs'">
             <template v-if="flowBlobs">
               <img v-for="(src, i) in flowBlobs" :key="i" :src="src" class="np-bg__blob" :class="'np-bg__blob--' + (i + 1)" decoding="async" />
             </template>
           </template>
-          <template v-else>
-            <div class="np-bg__halo np-bg__halo--hl"></div>
-            <div class="np-bg__halo np-bg__halo--mid"></div>
-            <div class="np-bg__halo np-bg__halo--shadow"></div>
-          </template>
+          <NowPlayingLiquidBackground
+            v-else-if="isLiquidBg"
+            :cover-url="liquidCoverUrl"
+            :rhythm="rhythmSnapshot"
+            :has-lyrics="hasLyrics"
+            :fps="settings.rhythmFps"
+            @unsupported="liquidUnsupported = true"
+          />
         </div>
       </div>
 
@@ -45,16 +48,11 @@
       <!-- Apple Music 风格布局 -->
       <template v-else>
         <div class="np-layout" :class="{ 'is-resizing': isResizing }" :style="lyricsVars">
-          <!-- 左半屏：封面 — 切歌时方向感知动画（出入同时执行）；极速连切时隐藏离场层立即切换 -->
-          <div class="np-layout__cover" :class="{ 'is-rapid-cover': coverRapid }">
+          <!-- 左半屏：封面 — 切歌时方向感知动画（出入同时执行） -->
+          <div class="np-layout__cover">
             <Transition :name="coverAnimName">
               <div class="cover-artwork" :key="currentTrack?.path" ref="coverArtRef" :style="coverArtStyle">
-                <template v-if="currentTrack?.cover">
-                  <!-- 缩略图先出（本地 thumb://，毫秒级），避免快切时空白 -->
-                  <img :key="'thumb-' + currentTrack.path" :src="artworkThumbSrc" class="cover-artwork__img cover-artwork__img--thumb" decoding="async" @load="onCoverLoad" />
-                  <!-- 非连切稳定后叠入原图，保持大图清晰度 -->
-                  <img v-if="fullCoverSrc" :key="'full-' + currentTrack.path" :src="fullCoverSrc" class="cover-artwork__img cover-artwork__img--full" :class="{ 'is-loaded': fullCoverLoaded }" decoding="async" @load="onFullCoverLoad" />
-                </template>
+                <img v-if="currentTrack?.cover" :src="currentTrack.cover" class="cover-artwork__img" decoding="async" @load="onCoverLoad" />
                 <div v-else class="cover-artwork__empty">
                   <el-icon size="64"><Headset /></el-icon>
                 </div>
@@ -155,7 +153,6 @@ import { ref, computed, watch, nextTick, inject, onMounted, onBeforeUnmount } fr
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
-import { coverThumbUrl } from '@/config/api'
 import { computeActiveSet, LYRIC_GAP_FILL_LIMIT, applyLyricKaraokeMode, getCurrentLyricIndex } from '@/utils/format'
 import { useLyricsSource, prefetchLyrics } from '@/composables/useLyricsSource'
 import { extractCoverColors } from '@/utils/coverColorExtractor'
@@ -174,6 +171,7 @@ import { useKaraokeLyrics } from '@/composables/useKaraokeLyrics'
 import { useLyricHintTiming } from '@/composables/useLyricHintTiming'
 import { useLyricHintScroll } from '@/composables/useLyricHintScroll'
 import { useLyricViewport } from '@/composables/useLyricViewport'
+import NowPlayingLiquidBackground from '@/components/player/NowPlayingLiquidBackground.vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -322,6 +320,15 @@ watch(() => currentTrack.value?.cover, () => { coverAspect.value = null })
 // ==================== 动态流光背景（封面主色驱动渐变流动） ====================
 const flowColors = ref(null)
 const flowBlobs = ref(null)   // 6 张预渲染径向渐变 PNG Data URL
+const liquidUnsupported = ref(false)
+// 非响应式快照：由 useAudioRhythm 每帧写入，供流体色场渲染器直接读取（避免触发 Vue 渲染）
+const rhythmSnapshot = {
+  style: settings.rhythmStyle === 'amll' ? 'amll' : 'classic',
+  scale: 1,
+  midOpacity: 0.7,
+  hlOpacity: 0.7,
+  lowFreq: 0
+}
 
 // hex → RGB 分量
 function hexToRgb(hex) {
@@ -366,38 +373,29 @@ function generateFlowBlobs(colors) {
   ]
 }
 
-// 双色晕样式：直接把取色结果绑定为 CSS 变量（无 PNG 编码）
-const auroraVars = computed(() => ({
-  '--flow-hl': flowColors.value?.highlight || 'var(--accent-color)',
-  '--flow-mid': flowColors.value?.mid || 'var(--accent-color)',
-  '--flow-shadow': flowColors.value?.shadow || '#141414'
-}))
-
-// 双色晕启用时不再渲染模糊封面，直接以取色色彩场作为背景
-const isAuroraBg = computed(() =>
-  settings.enableDynamicBg && settings.dynamicBgStyle === 'aurora' && !!currentTrack.value?.cover
-)
-
 // HTTP cover URL → thumb:// URL，绕过 Flask 直读本地缩略图，零 HTTP 开销
 function toThumbUrl(coverUrl, size = 332) {
-  return coverThumbUrl(coverUrl, size) || null
+  if (!coverUrl) return null
+  try {
+    const u = new URL(coverUrl)
+    const coverPath = u.searchParams.get('path')
+    if (coverPath) {
+      const basename = decodeURIComponent(coverPath).split(/[/\\]/).pop()
+      if (basename) return `thumb://${size}/${basename}`
+    }
+  } catch {}
+  return coverUrl // fallback：非标准 HTTP URL 走原路径
 }
+
+// 流体色场样式：启用时不再渲染模糊封面，直接由 WebGL2 画布铺满背景
+const isLiquidBg = computed(() =>
+  settings.enableDynamicBg && settings.dynamicBgStyle === 'liquid' && !!currentTrack.value?.cover
+)
+// 流体背景读取 332px 缩略图并降采样到 128×128 做模糊色场
+const liquidCoverUrl = computed(() => toThumbUrl(currentTrack.value?.cover, 332))
 
 // 模糊背景使用200px缩略图（小图模糊后放大，性能优化）
 const bgBlurCover = computed(() => toThumbUrl(currentTrack.value?.cover, 200))
-
-// 主封面：缩略图立即显示，非连切稳定后再叠入原图保证清晰度
-const artworkThumbSrc = computed(() => toThumbUrl(currentTrack.value?.cover, 332))
-const fullCoverLoaded = ref(false)
-function onFullCoverLoad() { fullCoverLoaded.value = true }
-// 快速/极速连切状态（声明提前供 fullCoverSrc / 模板使用）
-const coverRapid = ref(false)
-const fullCoverSrc = computed(() => {
-  const cover = currentTrack.value?.cover
-  if (!cover || coverRapid.value) return ''
-  // 非本地缩略图（远程封面）与缩略图地址相同，不重复叠一层原图
-  return cover === artworkThumbSrc.value ? '' : cover
-})
 
 // 封面亮度检测（用于动态调整背景亮度）
 const coverBrightness = ref(128) // 默认中等亮度
@@ -446,47 +444,66 @@ watch(() => currentTrack.value?.cover, async (cover) => {
   coverBrightness.value = await detectCoverBrightness(thumbUrl)
 })
 
-// 封面变化时异步提取主色
-watch(() => currentTrack.value?.cover, async (cover) => {
-  if (!cover || !settings.enableDynamicBg) {
+// 仅经典光球样式需要取主色并预渲染 PNG；流体色场直接由 WebGL2 读取封面做模糊色场
+async function refreshFlowBlobs(cover) {
+  if (!cover || !settings.enableDynamicBg || settings.dynamicBgStyle !== 'blobs') {
     flowColors.value = null
     flowBlobs.value = null
     return
   }
   const colors = await extractCoverColors(toThumbUrl(cover))
   if (currentTrack.value?.cover !== cover) return // 避免竞态：封面已切换
+  if (!settings.enableDynamicBg || settings.dynamicBgStyle !== 'blobs') return
   flowColors.value = colors
-  // 仅经典样式需要预渲染 PNG；双色晕直接用 flowColors
-  if (settings.dynamicBgStyle === 'blobs') generateFlowBlobs(colors)
+  generateFlowBlobs(colors)
+}
+
+// 封面变化时按当前样式决定是否做经典光球取色
+watch(() => currentTrack.value?.cover, (cover) => {
+  refreshFlowBlobs(cover)
 })
 
-// 开关变化时，若关则清除；若开且当前有封面则立即提取
-watch(() => settings.enableDynamicBg, async (on) => {
-  if (!on) { flowColors.value = null; flowBlobs.value = null; return }
-  const cover = currentTrack.value?.cover
-  if (cover) {
-    const colors = await extractCoverColors(toThumbUrl(cover))
-    if (currentTrack.value?.cover !== cover) return
-    flowColors.value = colors
-    if (settings.dynamicBgStyle === 'blobs') generateFlowBlobs(colors)
-  }
-})
-
-// 样式切换：切回经典样式时按已有取色补生成 PNG；切到双色晕时释放 PNG
-watch(() => settings.dynamicBgStyle, (style) => {
-  if (style === 'blobs') {
-    if (settings.enableDynamicBg && flowColors.value) generateFlowBlobs(flowColors.value)
-  } else {
+// 开关变化时，若关则清除；若开且当前有封面则立即取色（仅 blobs）
+watch(() => settings.enableDynamicBg, (on) => {
+  if (!on) {
+    flowColors.value = null
     flowBlobs.value = null
+    return
+  }
+  refreshFlowBlobs(currentTrack.value?.cover)
+})
+
+// 样式切换：切回经典样式时按更新后的样式重新取色；切到流体色场时释放光球 PNG
+watch(() => settings.dynamicBgStyle, (style) => {
+  if (style === 'liquid') {
+    flowColors.value = null
+    flowBlobs.value = null
+    liquidUnsupported.value = false
+  } else if (style === 'blobs') {
+    liquidUnsupported.value = false
+    refreshFlowBlobs(currentTrack.value?.cover)
   }
 })
 
-// ==================== 音频律动 — 频谱分析驱动光球缩放/透明度 ====================
-// 循环、调参与节流全部收敛在 useAudioRhythm；这里只保留 stop 入口供卸载时清理
+// ==================== 音频律动 — 频谱分析驱动动态背景 ====================
+// 律动效果切换时同步给流体渲染器（即使当前未播放/律动循环未运行也能保持正确基线映射）
+watch(() => settings.rhythmStyle, (style) => {
+  rhythmSnapshot.style = style === 'amll' ? 'amll' : 'classic'
+  if (rhythmSnapshot.style !== 'amll') rhythmSnapshot.lowFreq = 0
+}, { immediate: true })
+
+// 循环、调参与节流全部收敛在 useAudioRhythm；回调同步给流体色场渲染器读取
 const { stop: stopRhythmLoop } = useAudioRhythm({
   analyserNode,
   settings,
-  visible: () => props.visible
+  visible: () => props.visible,
+  onRhythm: (r) => {
+    rhythmSnapshot.style = r.style
+    rhythmSnapshot.scale = r.scale
+    rhythmSnapshot.midOpacity = r.midOpacity
+    rhythmSnapshot.hlOpacity = r.hlOpacity
+    rhythmSnapshot.lowFreq = r.lowFreq
+  }
 })
 
 
@@ -504,36 +521,6 @@ const lyricsAnimName = computed(() => {
   if (!coverAnimDir.value) return 'lyrics-none'
   return `lyrics-${coverAnimDir.value}`
 })
-
-// 快速/极速连切判定：切歌间隔小于阈值时封面/歌词不做 0.6s 过渡动画，直接瞬切。
-// 否则每次切歌新封面都从 opacity:0 重新淡入、旧封面离场层叠加多层，
-// 连切期间封面几乎看不见，观感上就是“封面一直加载不过来”。
-const RAPID_SWITCH_GAP_MS = 380
-const RAPID_SETTLE_MS = 650
-let _lastTrackSwitchAt = 0
-let _rapidSettleTimer = null
-let _coverAnimTimer = null
-let _lastSwitchWasRapid = false
-
-function markTrackSwitchRapid() {
-  const now = performance.now()
-  const rapid = _lastTrackSwitchAt > 0 && now - _lastTrackSwitchAt < RAPID_SWITCH_GAP_MS
-  _lastTrackSwitchAt = now
-  _lastSwitchWasRapid = rapid
-  fullCoverLoaded.value = false
-  if (!rapid) return rapid
-  coverRapid.value = true
-  if (_rapidSettleTimer) clearTimeout(_rapidSettleTimer)
-  _rapidSettleTimer = setTimeout(() => {
-    _rapidSettleTimer = null
-    coverRapid.value = false
-  }, RAPID_SETTLE_MS)
-  // 取消尚未结束的切歌动画状态，确保新元素按 cover-none/lyrics-none 立即显示
-  if (_coverAnimTimer) { clearTimeout(_coverAnimTimer); _coverAnimTimer = null }
-  coverAnimDir.value = null
-  if (player.songChangeDirection) player.songChangeDirection = null
-  return rapid
-}
 
 // 滚动引擎会把 transform 过渡写成 inline style（通常是 none），
 // 它会覆盖离场类里的 opacity/filter 过渡，导致旧歌词瞬间消失。
@@ -789,8 +776,7 @@ function applyFlyerRect(wrapper, clipEl, shadowEl, { l, t, w, h, br, sh }) {
  * 结构分两层：clip 负责圆角裁剪图片；shadow 在 clip 之外，避免 overflow 裁掉外阴影。
  */
 function flyCover(fromRect, toRect, fromBR, toBR, { shadowFrom = 0, shadowTo = 1, arcFlip = false } = {}) {
-  // 飞行段使用本地缩略图（与面板主封面首层一致）：零 HTTP 等待、已预加载可直接解码
-  const coverUrl = artworkThumbSrc.value
+  const coverUrl = currentTrack.value?.cover
   if (!coverUrl) return Promise.resolve()
 
   // 确保封面已解码后再启动动画，消除首次触发时实时解码卡顿
@@ -1569,86 +1555,50 @@ function scrollToActiveGroup(animate = true) {
 
 
 
-// 预加载封面缩略图到内存缓存并解码：缩略图走 thumb:// 本地直读，体积远小于原图；
-// 只保留当前队列窗口内任务，并发受限（最多 3 个），滑出窗口的排队任务直接丢弃，
-// 避免极速切歌时整图请求/解码任务堆积、互相抢占
+// 预加载封面到浏览器缓存并强制解码：decode() 确保图片完全就绪，不阻塞过渡动画
+// 策略：缓存播放队列中当前曲目前后各 5 首的封面（共最多 11 张），连续切歌几乎零延迟
 const _coverCache = new Map()
-const _coverPending = new Map()
 const PRELOAD_WINDOW = 5
-const PRELOAD_MAX_ACTIVE = 3
-const PRELOAD_CACHE_LIMIT = PRELOAD_WINDOW * 2 + 3
-const _preloadQueue = []
-let _preloadWanted = new Set()
-let _preloadActive = 0
 
-function _loadCoverImage(url) {
-  if (!url) return Promise.resolve(null)
-  if (_coverCache.has(url)) return Promise.resolve(_coverCache.get(url))
-  const pending = _coverPending.get(url)
-  if (pending) return pending
-  const p = new Promise((resolve) => {
-    const img = new Image()
-    img.decoding = 'async'
-    img.src = url
-    img.decode().then(() => resolve(img)).catch(() => resolve(null))
-  }).then((img) => {
-    _coverPending.delete(url)
-    if (!img) return null
+function _preloadOne(url) {
+  if (!url || _coverCache.has(url)) return
+  const img = new Image()
+  img.src = url
+  img.decode().then(() => {
     _coverCache.set(url, img)
-    while (_coverCache.size > PRELOAD_CACHE_LIMIT) {
+    // 保留最近 11 张，超出删最旧的
+    while (_coverCache.size > PRELOAD_WINDOW * 2 + 1) {
       _coverCache.delete(_coverCache.keys().next().value)
     }
-    return img
-  })
-  _coverPending.set(url, p)
-  return p
-}
-
-function _pumpCoverPreload() {
-  while (_preloadActive < PRELOAD_MAX_ACTIVE && _preloadQueue.length) {
-    const url = _preloadQueue.shift()
-    if (!url || !_preloadWanted.has(url) || _coverCache.has(url) || _coverPending.has(url)) continue
-    _preloadActive++
-    _loadCoverImage(url).finally(() => {
-      _preloadActive--
-      _pumpCoverPreload()
-    })
-  }
+  }).catch(() => {})
 }
 
 // 确保封面已解码就绪：优先命中 _coverCache，未命中时主动加载。
 // 返回解码后的 Image（含 naturalWidth/Height），供飞入动画直接取原比例。
 function _ensureCoverReady(url) {
-  return _loadCoverImage(url)
+  if (!url) return Promise.resolve(null)
+  if (_coverCache.has(url)) return Promise.resolve(_coverCache.get(url))
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.src = url
+    img.decode().then(() => {
+      _coverCache.set(url, img)
+      while (_coverCache.size > PRELOAD_WINDOW * 2 + 1) {
+        _coverCache.delete(_coverCache.keys().next().value)
+      }
+      resolve(img)
+    }).catch(() => resolve(null)) // 即使加载失败也不阻塞飞行动画
+  })
 }
 
-// 当前索引或队列变化时，预取邻近封面缩略图（当前曲目优先）
+// 当前索引或队列变化时，预取邻近封面
 watch([currentIndex, queue], ([idx, q]) => {
-  if (!q.length || idx == null) {
-    _preloadWanted = new Set()
-    _preloadQueue.length = 0
-    return
+  if (!q.length || idx == null) return
+  const start = Math.max(0, idx - PRELOAD_WINDOW)
+  const end = Math.min(q.length, idx + PRELOAD_WINDOW + 1)
+  for (let i = start; i < end; i++) {
+    _preloadOne(q[i]?.cover)
   }
-  const urls = []
-  const add = (i) => {
-    if (i < 0 || i >= q.length) return
-    const u = toThumbUrl(q[i]?.cover, 332)
-    if (u && !urls.includes(u)) urls.push(u)
-  }
-  add(idx)
-  for (let d = 1; d <= PRELOAD_WINDOW; d++) {
-    add(idx + d)
-    add(idx - d)
-  }
-  _preloadWanted = new Set(urls)
-  for (let i = _preloadQueue.length - 1; i >= 0; i--) {
-    if (!_preloadWanted.has(_preloadQueue[i])) _preloadQueue.splice(i, 1)
-  }
-  for (const u of urls) {
-    if (_coverCache.has(u) || _coverPending.has(u) || _preloadQueue.includes(u)) continue
-    _preloadQueue.push(u)
-  }
-  _pumpCoverPreload()
 }, { immediate: true })
 
 // 邻近曲目歌词预取：内嵌先预热，ttml 优先时后台同时查 TTML（命中则切歌时直接取 TTML）
@@ -1669,7 +1619,6 @@ watch(
 )
 
 watch(() => currentTrack.value?.path, () => {
-  markTrackSwitchRapid()
   activeIndexes.value = []
   visibleBackgrounds.value = new Set()
   for (const key in backgroundEls) delete backgroundEls[key]
@@ -1745,22 +1694,16 @@ watch([lyricSource, hasLyrics], async () => {
   }
 })
 
-// 监听切歌方向，设置封面/歌词动画方向，动画结束后清除；
-// 快速连切期间跳过切歌动画（由 markTrackSwitchRapid 置位）
+// 监听切歌方向，设置封面动画方向，动画结束后清除
 watch(songChangeDirection, (dir) => {
-  if (!dir) return
-  if (_lastSwitchWasRapid || coverRapid.value) {
-    coverAnimDir.value = null
-    return
+  if (dir) {
+    coverAnimDir.value = dir
+    // 动画结束后清除方向（cover 动画 0.6s + 少许余量）
+    setTimeout(() => {
+      coverAnimDir.value = null
+      player.songChangeDirection = null
+    }, 650)
   }
-  coverAnimDir.value = dir
-  // 动画结束后清除方向（cover 动画 0.6s + 少许余量）
-  if (_coverAnimTimer) clearTimeout(_coverAnimTimer)
-  _coverAnimTimer = setTimeout(() => {
-    _coverAnimTimer = null
-    coverAnimDir.value = null
-    player.songChangeDirection = null
-  }, 650)
 })
 
 onBeforeUnmount(() => {
@@ -1769,8 +1712,6 @@ onBeforeUnmount(() => {
   stopRhythmLoop()
   stopDotsScaleLoop()
   removeFlyer()
-  if (_rapidSettleTimer) { clearTimeout(_rapidSettleTimer); _rapidSettleTimer = null }
-  if (_coverAnimTimer) { clearTimeout(_coverAnimTimer); _coverAnimTimer = null }
   if (scrollState.lyricsScrollCleanup) { scrollState.lyricsScrollCleanup(); scrollState.lyricsScrollCleanup = null }
 })
 </script>
@@ -1816,79 +1757,14 @@ onBeforeUnmount(() => {
   opacity: 0.5;
 }
 
-/* 动态流光 · 双色晕（整屏色彩场）：取色直接作为背景，无模糊封面 */
-.np-bg--aurora {
+/* 动态流光 · 流体色场（WebGL2 画布铺满，无模糊封面） */
+.np-bg--liquid {
   background-color: #080808;
-  background-image: linear-gradient(145deg,
-    color-mix(in srgb, var(--flow-shadow) 72%, #080808) 0%,
-    color-mix(in srgb, var(--flow-mid) 46%, #080808) 48%,
-    color-mix(in srgb, var(--flow-shadow) 66%, #080808) 100%);
-  transition: --flow-hl 0.6s var(--ease-standard), --flow-mid 0.6s var(--ease-standard), --flow-shadow 0.6s var(--ease-standard);
 }
-.np-bg__flow--aurora {
+.np-bg__flow--liquid {
+  inset: 0;
   mix-blend-mode: normal;
   opacity: 1;
-}
-.np-bg__halo {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  will-change: transform;
-  pointer-events: none;
-  background-repeat: no-repeat;
-}
-.np-bg__halo--hl {
-  width: 118%;
-  height: 118%;
-  left: 26%;
-  top: 30%;
-  opacity: var(--flow-opacity-hl, 0.85);
-  background: radial-gradient(56% 44% at 50% 50%,
-    color-mix(in srgb, var(--flow-hl) 72%, transparent) 0%,
-    color-mix(in srgb, var(--flow-hl) 46%, transparent) 30%,
-    color-mix(in srgb, var(--flow-hl) 18%, transparent) 58%,
-    transparent 82%);
-  animation: halo-float-a 42s ease-in-out infinite;
-}
-.np-bg__halo--mid {
-  width: 112%;
-  height: 112%;
-  left: 76%;
-  top: 68%;
-  opacity: var(--flow-opacity-mid, 0.75);
-  background: radial-gradient(44% 56% at 50% 50%,
-    color-mix(in srgb, var(--flow-mid) 62%, transparent) 0%,
-    color-mix(in srgb, var(--flow-mid) 38%, transparent) 30%,
-    color-mix(in srgb, var(--flow-mid) 12%, transparent) 58%,
-    transparent 80%);
-  animation: halo-float-b 54s ease-in-out infinite;
-}
-.np-bg__halo--shadow {
-  width: 106%;
-  height: 106%;
-  left: 18%;
-  top: 86%;
-  opacity: 0.55;
-  background: radial-gradient(52% 46% at 50% 50%,
-    color-mix(in srgb, var(--flow-shadow) 66%, transparent) 0%,
-    color-mix(in srgb, var(--flow-shadow) 40%, transparent) 32%,
-    color-mix(in srgb, var(--flow-shadow) 14%, transparent) 60%,
-    transparent 80%);
-  animation: halo-float-c 62s ease-in-out infinite;
-}
-@keyframes halo-float-a {
-  0%, 100% { transform: translate(-50%, -50%) translate3d(-2%, -1%, 0) scale(calc(var(--flow-scale, 1) * 0.97)) rotate(-3deg); }
-  33%      { transform: translate(-50%, -50%) translate3d(3%, 2%, 0) scale(calc(var(--flow-scale, 1) * 1.05)) rotate(3deg); }
-  66%      { transform: translate(-50%, -50%) translate3d(1%, 4%, 0) scale(calc(var(--flow-scale, 1) * 1.01)) rotate(-1deg); }
-}
-@keyframes halo-float-b {
-  0%, 100% { transform: translate(-50%, -50%) translate3d(2%, 1%, 0) scale(calc(var(--flow-scale, 1) * 1.02)) rotate(3deg); }
-  33%      { transform: translate(-50%, -50%) translate3d(-3%, -2%, 0) scale(calc(var(--flow-scale, 1) * 0.96)) rotate(-3deg); }
-  66%      { transform: translate(-50%, -50%) translate3d(-1%, 3%, 0) scale(calc(var(--flow-scale, 1) * 1.06)) rotate(2deg); }
-}
-@keyframes halo-float-c {
-  0%, 100% { transform: translate(-50%, -50%) translate3d(-1%, 1%, 0) scale(calc(var(--flow-scale, 1) * 1.00)) rotate(2deg); }
-  33%      { transform: translate(-50%, -50%) translate3d(3%, -2%, 0) scale(calc(var(--flow-scale, 1) * 1.06)) rotate(-2deg); }
-  66%      { transform: translate(-50%, -50%) translate3d(-2%, -3%, 0) scale(calc(var(--flow-scale, 1) * 0.97)) rotate(1deg); }
 }
 .np-bg__blob {
   position: absolute;
@@ -2040,16 +1916,8 @@ onBeforeUnmount(() => {
   transform: translateZ(0);
   backface-visibility: hidden;
   background: #1a1a1a;
-  position: relative;
 }
 .cover-artwork__img { width: 100%; height: 100%; object-fit: cover; }
-.cover-artwork__img--thumb { position: relative; z-index: 0; }
-/* 原图加载完成后叠在缩略图之上淡入，兼顾首帧速度与大图清晰度 */
-.cover-artwork__img--full {
-  position: absolute; inset: 0; z-index: 1;
-  opacity: 0; transition: opacity 0.28s var(--ease-standard);
-}
-.cover-artwork__img--full.is-loaded { opacity: 1; }
 .cover-artwork__empty {
   width: 100%; height: 100%;
   background: rgba(255,255,255,0.06);
@@ -2447,13 +2315,6 @@ onBeforeUnmount(() => {
 .cover-none-enter-active,
 .cover-none-leave-active {
   transition: none;
-}
-
-/* 极速连切：隐藏旧封面的离场层，避免多个封面叠在一起；
-   当前项以 cover-none 立即显示，连切期间封面始终即时跟随当前曲目 */
-.np-layout__cover.is-rapid-cover .cover-next-leave-active,
-.np-layout__cover.is-rapid-cover .cover-prev-leave-active {
-  display: none;
 }
 
 /* ===== 歌词切歌过渡动画：旧歌词先淡出，新歌词再淡入（有先后，不交叉） =====

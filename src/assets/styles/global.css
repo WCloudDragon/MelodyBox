@@ -7,11 +7,6 @@
   font-display: swap;
 }
 
-/* 动态流光双色晕：注册颜色变量，支持切歌时颜色平滑过渡 */
-@property --flow-hl { syntax: '<color>'; inherits: true; initial-value: transparent; }
-@property --flow-mid { syntax: '<color>'; inherits: true; initial-value: transparent; }
-@property --flow-shadow { syntax: '<color>'; inherits: true; initial-value: transparent; }
-
 /* ==================== 完美圆角（连续曲率超椭圆） ====================
    Chromium 139+ 原生 corner-shape：圆角统一渲染为 squircle（连续曲率超椭圆），
    真圆形（border-radius: 50%/100%）在各自组件内或下方覆盖回 round */

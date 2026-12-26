@@ -85,8 +85,27 @@ export const useSettingsStore = defineStore('settings', () => {
   // 动态流光背景（封面主色驱动的渐变流动效果）
   const enableDynamicBg = ref(true)
   const enableAudioRhythm = ref(true)
-  // 动态流光样式（'blobs' 经典 6 光球 | 'aurora' 双色晕）；前端本地持久化
-  const dynamicBgStyle = ref(localStorage.getItem('melodybox_dynamic_bg_style') === 'aurora' ? 'aurora' : 'blobs')
+  // 动态流光样式（'blobs' 经典 6 光球 | 'liquid' 流体色场）；前端本地持久化
+  const savedBgStyle = localStorage.getItem('melodybox_dynamic_bg_style')
+  // 兼容旧值：'aurora'（双色晕）已替换为 'liquid'（流体色场），自动迁移
+  const dynamicBgStyle = ref(savedBgStyle === 'liquid' || savedBgStyle === 'aurora' ? 'liquid' : 'blobs')
+  if (savedBgStyle === 'aurora') {
+    try { localStorage.setItem('melodybox_dynamic_bg_style', 'liquid') } catch {}
+  }
+  // 音频律动效果（'classic' 动感鼓点律动 | 'amll' 轻柔低频律动）；前端本地持久化
+  const rhythmStyle = ref(localStorage.getItem('melodybox_rhythm_style') === 'amll' ? 'amll' : 'classic')
+  // 设置页统一的三档音频律动：off 关闭 | soft 轻柔（近似 AMLL） | strong 动感（当前律动）
+  const audioRhythmMode = computed({
+    get: () => (!enableAudioRhythm.value ? 'off' : rhythmStyle.value === 'amll' ? 'soft' : 'strong'),
+    set: (mode) => {
+      if (mode === 'off') {
+        enableAudioRhythm.value = false
+        return
+      }
+      enableAudioRhythm.value = true
+      rhythmStyle.value = mode === 'soft' ? 'amll' : 'classic'
+    }
+  })
 
   // 天气 API 配置（Ed25519 JWT）
   const weatherPrivateKey = ref('')
@@ -320,6 +339,10 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(dynamicBgStyle, (v) => {
     try { localStorage.setItem('melodybox_dynamic_bg_style', v) } catch {}
   })
+  // 音频律动效果本地持久化（前端 only）
+  watch(rhythmStyle, (v) => {
+    try { localStorage.setItem('melodybox_rhythm_style', v) } catch {}
+  })
   // 自定义主题色本地持久化（前端 only）
   watch(customAccentColor, (v) => {
     try { localStorage.setItem(CUSTOM_ACCENT_KEY, v) } catch {}
@@ -369,6 +392,8 @@ export const useSettingsStore = defineStore('settings', () => {
     enableDynamicBg,
     enableAudioRhythm,
     dynamicBgStyle,
+    rhythmStyle,
+    audioRhythmMode,
     qualityPreset,
     weatherPrivateKey,
     weatherCredentialId,

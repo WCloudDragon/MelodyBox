@@ -43,6 +43,9 @@ export const usePlayerStore = defineStore('player', () => {
   // 若预热未完成，播放事件内同步兜底创建，行为与旧版完全一致。
   let _warmCtx = null
   let _warmAnalyser = null
+  // 输出音量增益（位于 AnalyserNode 之后）：用户音量/静音不再影响频谱采集
+  let _masterGain = null
+  let _masterGainConnected = false
 
   function _warmupAudioPipeline() {
     if (_warmCtx) return
@@ -51,9 +54,29 @@ export const usePlayerStore = defineStore('player', () => {
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 128           // 64 频段，性能优先
       analyser.smoothingTimeConstant = 0.6
+      const masterGain = ctx.createGain()
+      masterGain.gain.value = isMuted.value ? 0 : volume.value
       _warmCtx = ctx
       _warmAnalyser = analyser
+      _masterGain = masterGain
     } catch {}
+  }
+
+  // Deck 元素层使用的音量系数：
+  // - 管线接管前：元素直接出声，需乘用户音量（防首帧按满音量输出）；
+  // - 管线接管后：用户音量/静音交给 _masterGain，元素层只保留交叉淡化等功率包络（基准 1）。
+  function _deckBaseVolume() {
+    return _pipelineReady ? 1 : (isMuted.value ? 0 : volume.value)
+  }
+
+  // 把当前用户音量/静音写入输出增益；管线未接管前退回写 Deck 元素音量
+  function _syncOutputGain() {
+    const target = isMuted.value ? 0 : volume.value
+    if (_pipelineReady && _masterGain) {
+      _masterGain.gain.value = target
+      return
+    }
+    for (const el of _decks) if (el) el.volume = target
   }
 
   // 应用启动后空闲时预热（不影响首屏渲染与交互）
@@ -622,7 +645,7 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     const p = Math.min(1, (performance.now() - tr.startedAt) / (tr.fadeDuration * 1000))
-    const base = isMuted.value ? 0 : volume.value
+    const base = _deckBaseVolume()
     tr.outgoingDeck.volume = Math.max(0, Math.min(1, base * Math.cos(p * Math.PI / 2)))
     tr.incomingDeck.volume = Math.max(0, Math.min(1, base * Math.sin(p * Math.PI / 2)))
     if (p >= 1) _commitTransition()
@@ -644,8 +667,9 @@ export const usePlayerStore = defineStore('player', () => {
     // 上一曲按"完整听完"结算（音量为 0、临近结尾）
     _reportComplete()
     try { out.pause() } catch {}
-    out.volume = volume.value
-    inc.volume = volume.value
+    const base = _deckBaseVolume()
+    out.volume = base
+    inc.volume = base
 
     _activeDeck = _decks.indexOf(inc)
     audio.value = inc
@@ -683,7 +707,7 @@ export const usePlayerStore = defineStore('player', () => {
     _armTimer = null
     try { tr.incomingDeck.pause() } catch {}
     tr.incomingDeck.volume = 0
-    tr.outgoingDeck.volume = volume.value
+    tr.outgoingDeck.volume = _deckBaseVolume()
     _plan = null
     _noteTransition('cancel', {
       reason,
@@ -739,7 +763,7 @@ export const usePlayerStore = defineStore('player', () => {
     const el = new Audio()
     el.crossOrigin = 'anonymous'    // Web Audio API 取流必备
     el.preload = 'auto'
-    el.volume = volume.value
+    el.volume = _deckBaseVolume()
     el.addEventListener('play', () => _ensurePipeline())
     el.addEventListener('timeupdate', () => _onTimeUpdate(el))
     el.addEventListener('loadedmetadata', () => _onLoadedMetadata(el))
@@ -768,22 +792,47 @@ export const usePlayerStore = defineStore('player', () => {
         _warmCtx = ctx
         _warmAnalyser = analyser
       }
+      if (!_masterGain) {
+        _masterGain = ctx.createGain()
+      }
+      // 等待 resume 期间用户可能改过音量/静音，先同步到输出增益
+      _masterGain.gain.value = isMuted.value ? 0 : volume.value
+
       // 预热创建的是挂起状态：先在用户手势内恢复，再接线（避免静音窗口）
       if (ctx.state === 'suspended') {
         try { await ctx.resume() } catch {}
       }
       if (ctx.state !== 'running') return
 
-      analyser.connect(ctx.destination) // 手动路由到扬声器，否则无声
+      // 链路：Deck 元素 → AnalyserNode（采集未受用户音量影响的原始信号）→ _masterGain → 扬声器
+      if (!_masterGainConnected) {
+        analyser.connect(_masterGain)
+        _masterGain.connect(ctx.destination)
+        _masterGainConnected = true
+      }
       for (const el of _decks) {
         if (el && !el._mbSource) {
           el._mbSource = ctx.createMediaElementSource(el)
+          // 元素层改由 Web Audio 接管：音量固定 1，用户音量交给 _masterGain
+          el.volume = 1
           el._mbSource.connect(analyser)
         }
       }
       audioCtx.value = ctx
       analyserNode.value = analyser
       _pipelineReady = true
+      // 接管后重设 Deck 元素音量：在播 Deck = 1，其它 = 0；若正处于交叉淡化则保持包络（不再乘用户音量）
+      const tr = _transition
+      if (tr && tr.phase === 'running') {
+        const p = Math.min(1, (performance.now() - tr.startedAt) / (tr.fadeDuration * 1000))
+        tr.outgoingDeck.volume = Math.max(0, Math.min(1, Math.cos(p * Math.PI / 2)))
+        tr.incomingDeck.volume = Math.max(0, Math.min(1, Math.sin(p * Math.PI / 2)))
+      } else {
+        for (const el of _decks) {
+          if (el) el.volume = el === audio.value ? 1 : 0
+        }
+      }
+      _syncOutputGain()
     } catch (e) {
       console.warn('[audio-rhythm] AudioContext 初始化失败:', e)
     }
@@ -1098,14 +1147,14 @@ export const usePlayerStore = defineStore('player', () => {
     a.addEventListener('loadedmetadata', onReady)
   }
 
-  // 调整音量
+  // 调整音量（管线接管后作用于 AnalyserNode 之后的输出增益，不影响频谱采集）
   function setVolume(val) {
     volume.value = Math.max(0, Math.min(1, val))
-    for (const el of _decks) if (el) el.volume = volume.value
     if (volume.value > 0) isMuted.value = false
+    _syncOutputGain()
   }
 
-  // 切换静音
+  // 切换静音（同上：只静音输出，不切断律动分析信号）
   function toggleMute() {
     if (isMuted.value) {
       isMuted.value = false
@@ -1115,7 +1164,7 @@ export const usePlayerStore = defineStore('player', () => {
       isMuted.value = true
       volume.value = 0
     }
-    for (const el of _decks) if (el) el.volume = volume.value
+    _syncOutputGain()
   }
 
   // 切换桌面歌词
@@ -1302,6 +1351,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (raw) {
         const settings = JSON.parse(raw)
         volume.value = settings.volume ?? 0.7
+        _syncOutputGain()
         playMode.value = settings.playMode ?? 'sequential'
         showDesktopLyrics.value = settings.showDesktopLyrics ?? false
       }

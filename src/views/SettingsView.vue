@@ -244,10 +244,17 @@
               <svg class="setting-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
           </button>
-          <div class="setting-row setting-row--click" v-ripple @click="toggleSwitch('enableAudioRhythm')">
+          <button
+            class="setting-row setting-row--click"
+            v-ripple
+            @click="openPick($event, AUDIO_RHYTHM_OPTIONS, setAudioRhythmMode, settingsStore.audioRhythmMode)"
+          >
             <span class="setting-title">音频律动</span>
-            <el-switch v-model="settingsStore.enableAudioRhythm" />
-          </div>
+            <span class="setting-value setting-value--pick">
+              {{ labelOf(AUDIO_RHYTHM_OPTIONS, settingsStore.audioRhythmMode) }}
+              <svg class="setting-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
           <div class="setting-row setting-row--click" v-ripple @click="toggleSwitch('enableLyricsBlur')">
             <span class="setting-title">歌词行模糊</span>
             <el-switch v-model="settingsStore.enableLyricsBlur" />
@@ -747,7 +754,12 @@ const RHYTHM_FPS_OPTIONS = [
 ]
 const DYNAMIC_BG_STYLE_OPTIONS = [
   { label: '经典光球', value: 'blobs' },
-  { label: '双色晕', value: 'aurora' }
+  { label: '流体色场', value: 'liquid' }
+]
+const AUDIO_RHYTHM_OPTIONS = [
+  { label: '关闭', value: 'off' },
+  { label: '轻柔', value: 'soft' },
+  { label: '动感', value: 'strong' }
 ]
 const QUALITY_OPTIONS = [
   { label: '自动', value: 'auto' },
@@ -803,6 +815,10 @@ function setKaraokeMode(v) {
 }
 function setDynamicBgStyle(v) {
   settingsStore.dynamicBgStyle = v
+}
+function setAudioRhythmMode(v) {
+  settingsStore.audioRhythmMode = v
+  settingsStore.saveSettings()
 }
 function setRhythmFps(v) {
   settingsStore.rhythmFps = v

@@ -34,24 +34,6 @@ export function coverUrl(path) {
   return apiUrl(`/api/music/cover?path=${encodeURIComponent(path)}`)
 }
 
-// 播放器封面统一使用本地缩略图直读（与预生成缩略图尺寸一致）：原图可达数 MB，
-// 快切时走 HTTP 会占用本地服务连接并触发整图解码，这里直接走 thumb:// 协议读小图
-export const COVER_THUMB_SIZE = 332
-
-/** HTTP 封面地址 → thumb:// 本地缩略图地址（非本地封面原样返回） */
-export function coverThumbUrl(url, size = COVER_THUMB_SIZE) {
-  if (!url) return ''
-  try {
-    const u = new URL(url)
-    const coverPath = u.searchParams.get('path')
-    if (coverPath) {
-      const basename = decodeURIComponent(coverPath).split(/[/\\]/).pop()
-      if (basename) return `thumb://${size}/${basename}`
-    }
-  } catch {}
-  return url
-}
-
 // ==================== 音频服务（Electron 主进程） ====================
 
 let audioPort = 51234
